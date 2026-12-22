@@ -33,6 +33,11 @@ class ResourceAssignment(Base):
     likely_estimate = Column(Numeric(18, 2), default=0)
     worst_estimate = Column(Numeric(18, 2), default=0)
 
+    # How the likely cost was built up, when it came from quantity x rate
+    quantity = Column(Numeric(18, 4), nullable=True)
+    unit = Column(String(50), nullable=True)
+    unit_rate = Column(Numeric(18, 4), nullable=True)
+
     # Local content and duty. NULL means "not entered", which is not the same as 0.
     duty_pct = Column(Numeric(5, 2), nullable=True)  # rate on the imported part
     import_content_pct = Column(Numeric(5, 2), nullable=True)

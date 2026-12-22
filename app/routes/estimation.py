@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import get_current_user, require_any_role
 from app.models.schemas.assignment import (
+    AssignmentBulkCreate,
+    AssignmentCopy,
     AssignmentCreate,
     AssignmentListResponse,
     AssignmentResponse,
@@ -106,6 +108,67 @@ async def create_assignment(
         request,
     )
     return assignment
+
+
+def _log_created(db, assignments, user, request) -> None:
+    audit = AuditService(db)
+    for a in assignments:
+        audit.log_create(
+            "ResourceAssignment", a.id, serialize_for_audit(a), user.id, request
+        )
+        db.refresh(a)
+
+
+@router.post(
+    "/{project_id}/wbs/{wbs_id}/assignments/bulk",
+    response_model=AssignmentListResponse,
+    status_code=201,
+    tags=["Assignments"],
+)
+async def create_assignments_bulk(
+    project_id: int,
+    wbs_id: int,
+    body: AssignmentBulkCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+    _=Depends(EDITORS),
+):
+    """Create several assignments. If any row is wrong nothing is saved.
+
+    A 422 answer has ``detail.errors``: a list of row (from 1), field and message.
+    """
+    _validate_project_wbs(db, project_id, wbs_id)
+    created, errors = AssignmentService(db).create_many(wbs_id, body.items)
+    if errors:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"message": "Some rows need fixing", "errors": errors},
+        )
+    _log_created(db, created, current_user, request)
+    return AssignmentListResponse(items=created, total=len(created))
+
+
+@router.post(
+    "/{project_id}/wbs/{wbs_id}/assignments/copy",
+    response_model=AssignmentListResponse,
+    status_code=201,
+    tags=["Assignments"],
+)
+async def copy_assignments(
+    project_id: int,
+    wbs_id: int,
+    body: AssignmentCopy,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+    _=Depends(EDITORS),
+):
+    """Copy all assignments from another WBS item, in any project."""
+    _validate_project_wbs(db, project_id, wbs_id)
+    created = AssignmentService(db).copy_from(wbs_id, body.source_wbs_id)
+    _log_created(db, created, current_user, request)
+    return AssignmentListResponse(items=created, total=len(created))
 
 
 @router.get(

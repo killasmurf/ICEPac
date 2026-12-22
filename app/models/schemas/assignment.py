@@ -22,6 +22,11 @@ class AssignmentBase(BaseModel):
     likely_estimate: Decimal = Field(default=Decimal("0.00"), ge=0)
     worst_estimate: Decimal = Field(default=Decimal("0.00"), ge=0)
 
+    # Build-up of the likely cost
+    quantity: Optional[Decimal] = Field(default=None, ge=0)
+    unit: Optional[str] = Field(default=None, max_length=50)
+    unit_rate: Optional[Decimal] = Field(default=None, ge=0)
+
     # Local content and duty; None means "not entered"
     duty_pct: Optional[Decimal] = Field(default=None, ge=0, le=100)
     import_content_pct: Optional[Decimal] = Field(default=None, ge=0, le=100)
@@ -47,6 +52,10 @@ class AssignmentUpdate(BaseModel):
     best_estimate: Optional[Decimal] = Field(default=None, ge=0)
     likely_estimate: Optional[Decimal] = Field(default=None, ge=0)
     worst_estimate: Optional[Decimal] = Field(default=None, ge=0)
+
+    quantity: Optional[Decimal] = Field(default=None, ge=0)
+    unit: Optional[str] = Field(default=None, max_length=50)
+    unit_rate: Optional[Decimal] = Field(default=None, ge=0)
 
     duty_pct: Optional[Decimal] = Field(default=None, ge=0, le=100)
     import_content_pct: Optional[Decimal] = Field(default=None, ge=0, le=100)
@@ -75,3 +84,13 @@ class AssignmentListResponse(BaseModel):
 
     items: list[AssignmentResponse]
     total: int
+
+
+class AssignmentBulkCreate(BaseModel):
+    """Rows as typed or pasted. They are checked one by one, so each is loose here."""
+
+    items: list[dict] = Field(min_length=1, max_length=500)
+
+
+class AssignmentCopy(BaseModel):
+    source_wbs_id: int

@@ -110,6 +110,8 @@ class TestImportServiceProcessImport:
         mock_parser_instance = MockParser.return_value
         mock_parser_instance.parse.return_value = parsed
 
+        service._has_estimate = MagicMock(return_value=False)
+
         # Mock WBS creation (flush gives ID)
         wbs_id_counter = [0]
 

@@ -17,6 +17,7 @@ from app.repositories.risk_repository import RiskRepository
 from app.repositories.wbs_repository import WBSRepository
 from app.services.audit_service import serialize_for_audit
 from app.services.rollup_service import rollup
+from app.services.snapshot_service import SnapshotService
 
 
 class ApprovalService:
@@ -76,6 +77,7 @@ class ApprovalService:
         # Update status
         wbs.approval_status = "submitted"
         wbs.submitted_by = username
+        wbs.rejection_comment = None
         wbs.self_approved = False
         self.db.commit()
         self.db.refresh(wbs)
@@ -91,12 +93,15 @@ class ApprovalService:
 
         return wbs
 
-    def approve(self, wbs_id: int, user_id: int, username: str) -> WBS:
+    def approve(
+        self, wbs_id: int, user_id: int, username: str, snapshot: bool = True
+    ) -> WBS:
         """Approve a WBS item.
 
         Transition: submitted -> approved
 
-        Sets approver, approver_date, and increments estimate_revision.
+        Sets approver, approver_date, and increments estimate_revision. Keeps a
+        project snapshot unless ``snapshot`` is False (bulk approval takes one).
         """
         wbs = self._validate_transition(wbs_id, "approved")
         self_approved = wbs.submitted_by == username
@@ -113,6 +118,14 @@ class ApprovalService:
         wbs.estimate_revision = (wbs.estimate_revision or 0) + 1
         wbs.self_approved = self_approved
         self._keep_revision(wbs)
+        if snapshot:
+            SnapshotService(self.db).save(
+                wbs.project_id,
+                f"Approved {wbs.wbs_code or wbs.wbs_title} rev {wbs.estimate_revision}",
+                "approval",
+                username,
+                commit=False,
+            )
         self.db.commit()
         self.db.refresh(wbs)
 
@@ -139,9 +152,15 @@ class ApprovalService:
         Transition: submitted -> rejected
         """
         wbs = self._validate_transition(wbs_id, "rejected")
+        if not (comment or "").strip():
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Say why the estimate is rejected",
+            )
 
         # Update status
         wbs.approval_status = "rejected"
+        wbs.rejection_comment = comment.strip()
         self.db.commit()
         self.db.refresh(wbs)
 

@@ -34,6 +34,10 @@ class WBSCostSummary(BaseModel):
     # Risk-adjusted estimate
     risk_adjusted_estimate: float = 0.0
 
+    # This item plus everything under it
+    rollup_pert_estimate: float = 0.0
+    rollup_risk_exposure: float = 0.0
+
     # Approval status
     approval_status: str = "draft"
 
@@ -118,6 +122,7 @@ class WBSApprovalResponse(BaseModel):
     approver_date: Optional[datetime] = None
     estimate_revision: int = 0
     submitted_by: Optional[str] = None
+    rejection_comment: Optional[str] = None
     self_approved: bool = False
 
     model_config = {"from_attributes": True}

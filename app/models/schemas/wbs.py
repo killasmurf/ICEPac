@@ -1,9 +1,9 @@
 """WBS (Work Breakdown Structure) schemas."""
 
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class WBSResponse(BaseModel):
@@ -48,6 +48,7 @@ class WBSResponse(BaseModel):
     # Estimation (BOE)
     requirements: Optional[str] = None
     assumptions: Optional[str] = None
+    basis_sources: Optional[str] = None
 
     # Approval workflow (Phase 4)
     approver: Optional[str] = None
@@ -56,11 +57,44 @@ class WBSResponse(BaseModel):
     approval_status: str = "draft"
     self_approved: bool = False
     removed_from_schedule: bool = False
+    rejection_comment: Optional[str] = None
+    submitted_by: Optional[str] = None
+    sort_order: int = 0
 
     created_at: datetime
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class WBSCreate(BaseModel):
+    wbs_title: str = Field(min_length=1, max_length=500, pattern=r"\S")
+    wbs_code: Optional[str] = Field(default=None, max_length=100)
+    parent_id: Optional[int] = None
+    schedule_start: Optional[datetime] = None
+    schedule_finish: Optional[datetime] = None
+    requirements: Optional[str] = None
+    assumptions: Optional[str] = None
+    basis_sources: Optional[str] = None
+
+
+class WBSUpdate(BaseModel):
+    """All fields optional; ``parent_id: null`` moves the item to the top level."""
+
+    wbs_title: Optional[str] = Field(
+        default=None, min_length=1, max_length=500, pattern=r"\S"
+    )
+    wbs_code: Optional[str] = Field(default=None, max_length=100)
+    parent_id: Optional[int] = None
+    schedule_start: Optional[datetime] = None
+    schedule_finish: Optional[datetime] = None
+    requirements: Optional[str] = None
+    assumptions: Optional[str] = None
+    basis_sources: Optional[str] = None
+
+
+class WBSReorder(BaseModel):
+    direction: Literal["up", "down"]
 
 
 class WBSTreeNode(WBSResponse):

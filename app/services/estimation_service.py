@@ -125,6 +125,8 @@ class EstimationService:
             for wbs in wbs_items
         ]
 
+        self._add_rollups(wbs_items, wbs_summaries)
+
         return ProjectEstimationSummary(
             project_id=project.id,
             project_name=project.project_name,
@@ -155,6 +157,20 @@ class EstimationService:
             by_supplier=self._supplier_breakdown(assignments, include_duty),
             wbs_summaries=wbs_summaries,
         )
+
+    @staticmethod
+    def _add_rollups(wbs_items: list, summaries: List[WBSCostSummary]) -> None:
+        """Add each item's cost and exposure to every item above it."""
+        parent_of = {w.id: w.parent_id for w in wbs_items}
+        by_id = {s.wbs_id: s for s in summaries}
+        for summary in summaries:
+            seen = set()
+            node = summary.wbs_id
+            while node in by_id and node not in seen:
+                seen.add(node)
+                by_id[node].rollup_pert_estimate += summary.total_pert_estimate
+                by_id[node].rollup_risk_exposure += summary.total_risk_exposure
+                node = parent_of[node]
 
     def _grouped(self, assignments: list, field: str, include_duty: bool) -> list:
         """(code, rollup) pairs, biggest first; a blank code is UNASSIGNED."""
