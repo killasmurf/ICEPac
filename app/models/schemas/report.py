@@ -24,6 +24,7 @@ class ReportType(str, Enum):
     CHANGE_HISTORY = "change_history"
     RESOURCE_UTILIZATION = "resource_utilization"
     PROJECT_SUMMARY = "project_summary"
+    LOCAL_CONTENT = "local_content"
 
 
 class ExportFormat(str, Enum):
@@ -67,6 +68,11 @@ REPORT_CATALOG = {
                 "type": "cost_by_region",
                 "label": "Cost by Region",
                 "description": "Cost breakdown by geographic region",
+            },
+            {
+                "type": "local_content",
+                "label": "Local Content",
+                "description": "Australian and imported content, and duty",
             },
         ],
     },
@@ -143,6 +149,12 @@ REPORT_CATALOG = {
 }
 
 
+# Audit reports show who did what, so they follow the audit log's own rule: admin only.
+AUDIT_REPORT_TYPES = frozenset(
+    ReportType(r["type"]) for r in REPORT_CATALOG["audit"]["reports"]
+)
+
+
 # ── Request Schemas ───────────────────────────────────────────
 
 
@@ -159,7 +171,7 @@ class ReportFilter(BaseModel):
     supplier_codes: Optional[List[str]] = None
     technique_codes: Optional[List[str]] = None
     include_inactive: bool = False
-    approval_status: Optional[str] = None  # draft, submitted, approved
+    approval_status: Optional[str] = None  # draft, submitted, approved, rejected
 
 
 class ReportRequest(BaseModel):

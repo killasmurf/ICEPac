@@ -22,10 +22,10 @@ class AssignmentBase(BaseModel):
     likely_estimate: Decimal = Field(default=Decimal("0.00"), ge=0)
     worst_estimate: Decimal = Field(default=Decimal("0.00"), ge=0)
 
-    # Tracking percentages
-    duty_pct: Decimal = Field(default=Decimal("100.00"), ge=0, le=100)
-    import_content_pct: Decimal = Field(default=Decimal("0.00"), ge=0, le=100)
-    aii_pct: Decimal = Field(default=Decimal("0.00"), ge=0, le=100)
+    # Local content and duty; None means "not entered"
+    duty_pct: Optional[Decimal] = Field(default=None, ge=0, le=100)
+    import_content_pct: Optional[Decimal] = Field(default=None, ge=0, le=100)
+    aii_pct: Optional[Decimal] = Field(default=None, ge=0, le=100)
 
 
 class AssignmentCreate(AssignmentBase):
@@ -62,6 +62,7 @@ class AssignmentResponse(AssignmentBase):
     # Computed fields (from model @property)
     pert_estimate: float
     std_deviation: float
+    duty_amount: float = 0.0
 
     created_at: datetime
     updated_at: datetime

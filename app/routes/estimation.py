@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import get_current_user
+from app.core.security import get_current_user, require_any_role
 from app.models.schemas.assignment import (
     AssignmentCreate,
     AssignmentListResponse,
@@ -13,6 +13,7 @@ from app.models.schemas.assignment import (
 )
 from app.models.schemas.estimation import (
     ApprovalAction,
+    EstimateRevisionListResponse,
     ProjectEstimationSummary,
     WBSApprovalResponse,
     WBSCostSummary,
@@ -32,6 +33,9 @@ from app.services.project_service import ProjectService
 from app.services.risk_service import RiskService
 
 router = APIRouter(prefix="/projects")
+
+# Viewers read estimates; they never change them.
+EDITORS = require_any_role("admin", "manager", "user")
 
 
 # =============================================================================
@@ -88,6 +92,7 @@ async def create_assignment(
     request: Request,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
+    _=Depends(EDITORS),
 ):
     """Create a new assignment for a WBS item."""
     _validate_project_wbs(db, project_id, wbs_id)
@@ -137,6 +142,7 @@ async def update_assignment(
     request: Request,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
+    _=Depends(EDITORS),
 ):
     """Update an assignment."""
     _validate_project_wbs(db, project_id, wbs_id)
@@ -169,6 +175,7 @@ async def delete_assignment(
     request: Request,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
+    _=Depends(EDITORS),
 ):
     """Delete an assignment."""
     _validate_project_wbs(db, project_id, wbs_id)
@@ -228,6 +235,7 @@ async def create_risk(
     request: Request,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
+    _=Depends(EDITORS),
 ):
     """Create a new risk for a WBS item."""
     _validate_project_wbs(db, project_id, wbs_id)
@@ -277,6 +285,7 @@ async def update_risk(
     request: Request,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
+    _=Depends(EDITORS),
 ):
     """Update a risk."""
     _validate_project_wbs(db, project_id, wbs_id)
@@ -311,6 +320,7 @@ async def delete_risk(
     request: Request,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
+    _=Depends(EDITORS),
 ):
     """Delete a risk."""
     _validate_project_wbs(db, project_id, wbs_id)
@@ -394,12 +404,14 @@ async def process_approval_action(
     action: ApprovalAction,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
+    _=Depends(EDITORS),
 ):
-    """Process an approval action (submit, approve, reject, reset).
+    """Process an approval action (submit, approve, reject, reset, revise).
 
-    - submit: Any authenticated user can submit their own WBS
+    - submit: Any editor can submit their own WBS
     - approve/reject: Requires admin or manager role
-    - reset: Any authenticated user can reset rejected items to draft
+    - reset: Any editor can reset rejected items to draft
+    - revise: Any editor can reopen an approved item as a new revision
     """
     _validate_project_wbs(db, project_id, wbs_id)
     service = ApprovalService(db)
@@ -425,6 +437,8 @@ async def process_approval_action(
         )
     elif action.action == "reset":
         wbs = service.reset_to_draft(wbs_id, current_user.id, current_user.username)
+    elif action.action == "revise":
+        wbs = service.start_revision(wbs_id, current_user.id, current_user.username)
     else:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -432,3 +446,20 @@ async def process_approval_action(
         )
 
     return WBSApprovalResponse.model_validate(wbs)
+
+
+@router.get(
+    "/{project_id}/wbs/{wbs_id}/revisions",
+    response_model=EstimateRevisionListResponse,
+    tags=["Approval"],
+)
+async def list_estimate_revisions(
+    project_id: int,
+    wbs_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """The approved revisions of a WBS item's estimate, newest first."""
+    _validate_project_wbs(db, project_id, wbs_id)
+    items = ApprovalService(db).list_revisions(wbs_id)
+    return EstimateRevisionListResponse(items=items, total=len(items))

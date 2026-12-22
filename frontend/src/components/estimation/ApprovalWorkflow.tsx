@@ -15,17 +15,20 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import SendIcon from '@mui/icons-material/Send';
 import CancelIcon from '@mui/icons-material/Cancel';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import EditIcon from '@mui/icons-material/Edit';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   WBSApprovalResponse,
   ApprovalActionType,
+  getEstimateRevisions,
   processApproval,
 } from '../../api/estimation';
 import type { WBSTreeResponse } from '../../api/projects';
 import { applyOptimistic, optimisticTarget, rollbackOptimistic } from '../../api/optimistic';
 import { useAuth } from '../../auth/AuthContext';
-import { formatDate } from '../../utils/format';
+import { formatCurrency, formatDate } from '../../utils/format';
 import { StatusChip } from '../common/StatusChip';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import { FormDialog } from '../common/FormDialog';
 import { useToast } from '../feedback/ToastProvider';
 import { withNodeApprovalStatus } from './estimationUtils';
@@ -45,6 +48,7 @@ const SUCCESS_MESSAGE: Record<ApprovalActionType, string> = {
   approve: 'Estimate approved',
   reject: 'Estimate rejected',
   reset: 'Reset to draft',
+  revise: 'New revision started',
 };
 
 /** Roles the backend lets approve or reject (app/routes/estimation.py). */
@@ -56,6 +60,7 @@ const NEXT_STATUS: Record<ApprovalActionType, string> = {
   approve: 'approved',
   reject: 'rejected',
   reset: 'draft',
+  revise: 'draft',
 };
 
 const STEPS = ['Draft', 'Submitted', 'Approved'];
@@ -86,8 +91,17 @@ const ApprovalWorkflow: React.FC<ApprovalWorkflowProps> = ({
   const queryClient = useQueryClient();
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
   const [rejectComment, setRejectComment] = useState('');
+  const [reviseOpen, setReviseOpen] = useState(false);
 
   const canApprove = canApproveOverride ?? (role !== null && APPROVER_ROLES.includes(role));
+
+  const canEdit = role !== 'viewer';
+
+  const revisions = useQuery({
+    queryKey: [...wbsDetailsKey(projectId, wbsId), 'revisions', approvalStatus.estimate_revision, approvalStatus.approval_status],
+    queryFn: () => getEstimateRevisions(projectId, wbsId),
+    enabled: approvalStatus.estimate_revision > 0,
+  });
 
   const mutation = useMutation({
     mutationFn: (vars: { action: ApprovalActionType; comment?: string }) =>
@@ -109,6 +123,7 @@ const ApprovalWorkflow: React.FC<ApprovalWorkflowProps> = ({
     onSuccess: (result, vars) => {
       toast.success(SUCCESS_MESSAGE[vars.action]);
       setRejectDialogOpen(false);
+      setReviseOpen(false);
       setRejectComment('');
       onStatusChange(result);
     },
@@ -132,6 +147,9 @@ const ApprovalWorkflow: React.FC<ApprovalWorkflowProps> = ({
         <StatusChip kind="approval" value={status} size="medium" />
         {approvalStatus.estimate_revision > 0 && (
           <Chip label={`Rev ${approvalStatus.estimate_revision}`} size="small" variant="outlined" />
+        )}
+        {status === 'approved' && approvalStatus.self_approved && (
+          <Chip label="Self-approved" size="small" variant="outlined" color="warning" />
         )}
       </Box>
 
@@ -165,14 +183,14 @@ const ApprovalWorkflow: React.FC<ApprovalWorkflowProps> = ({
       {/* Approver Info */}
       {approvalStatus.approver && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Approved by: {approvalStatus.approver}
+          {status === 'approved' ? 'Approved by' : 'Last approved by'}: {approvalStatus.approver}
           {approvalStatus.approver_date && <> on {formatDate(approvalStatus.approver_date)}</>}
         </Typography>
       )}
 
       {/* Actions, by status and role */}
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-        {status === 'draft' && (
+        {status === 'draft' && canEdit && (
           <Button
             variant="contained"
             startIcon={loading ? spinner : <SendIcon />}
@@ -212,7 +230,7 @@ const ApprovalWorkflow: React.FC<ApprovalWorkflowProps> = ({
           </Alert>
         )}
 
-        {rejected && (
+        {rejected && canEdit && (
           <Button
             variant="outlined"
             startIcon={loading ? spinner : <RefreshIcon />}
@@ -228,7 +246,50 @@ const ApprovalWorkflow: React.FC<ApprovalWorkflowProps> = ({
             This estimate has been approved and is locked
           </Alert>
         )}
+
+        {status === 'approved' && canEdit && (
+          <Button variant="outlined" startIcon={<EditIcon />} onClick={() => setReviseOpen(true)} disabled={loading}>
+            Start new revision
+          </Button>
+        )}
       </Box>
+
+      {(revisions.data?.length ?? 0) > 0 && (
+        <Box component="section" aria-label="Approved revisions" sx={{ mt: 3 }}>
+          <Typography variant="subtitle2" component="h3" sx={{ mb: 1 }}>
+            Approved revisions
+          </Typography>
+          <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+            {revisions.data?.map((r) => (
+              <Box
+                component="li"
+                key={r.id}
+                sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, py: 1, borderTop: 1, borderColor: 'divider' }}
+              >
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  Rev {r.revision}
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
+                  {[r.approver, r.approved_at && formatDate(r.approved_at), r.self_approved && 'self-approved'].filter(Boolean).join(' · ')}
+                </Typography>
+                <Typography variant="body2" className="tabular-nums" sx={{ fontWeight: 600 }}>
+                  {formatCurrency(r.total_pert)}
+                </Typography>
+              </Box>
+            ))}
+          </Box>
+        </Box>
+      )}
+
+      <ConfirmDialog
+        open={reviseOpen}
+        title="Start a new revision?"
+        message={`This reopens the item for editing and it will need approval again. Revision ${approvalStatus.estimate_revision} is kept as approved.`}
+        confirmLabel="Start revision"
+        loading={loading}
+        onConfirm={() => act('revise')}
+        onClose={() => setReviseOpen(false)}
+      />
 
       <FormDialog
         open={rejectDialogOpen}

@@ -31,10 +31,12 @@ import { formatCurrency } from '../../utils/format';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { StatCard } from '../common/StatCard';
 import { StatusChip } from '../common/StatusChip';
+import { NotInScheduleChip } from '../project/NotInScheduleChip';
 import { PertRangeBar } from '../common/PertRangeBar';
 import { TableSkeleton } from '../common/TableSkeleton';
 import ErrorState from '../common/ErrorState';
 import { useToast } from '../feedback/ToastProvider';
+import { useAuth } from '../../auth/AuthContext';
 import { invalidateEstimation, wbsDetailsKey } from './queryKeys';
 import { summaryRangeBar } from './estimationUtils';
 import { INITIAL_WBS_PANEL_STATE, WbsDeleteTarget, WbsPanelUiPatch, WbsPanelUiState } from './useWbsPanelState';
@@ -113,6 +115,7 @@ const WBSDetailPanel: React.FC<WBSDetailPanelProps> = ({
   severityLevels = [],
 }) => {
   const toast = useToast();
+  const { role } = useAuth();
   const titleId = useId();
   const queryClient = useQueryClient();
   const [localUi, setLocalUi] = useState<WbsPanelUiState>(INITIAL_WBS_PANEL_STATE);
@@ -146,7 +149,8 @@ const WBSDetailPanel: React.FC<WBSDetailPanelProps> = ({
   const approvalStatus = details?.approval ?? null;
   const estimation = details?.estimation ?? null;
 
-  const isReadonly = approvalStatus?.approval_status === 'submitted' || approvalStatus?.approval_status === 'approved';
+  const isReadonly =
+    role === 'viewer' || approvalStatus?.approval_status === 'submitted' || approvalStatus?.approval_status === 'approved';
 
   const refresh = () => {
     onChanged?.();
@@ -229,6 +233,9 @@ const WBSDetailPanel: React.FC<WBSDetailPanelProps> = ({
 
   if (!wbs) return null;
 
+  const duty = estimation?.total_duty ?? 0;
+  const dutyHint = duty > 0 ? `${estimation?.include_duty_in_totals ? 'Includes' : 'Excludes'} ${formatCurrency(duty)} duty` : undefined;
+
   const content = (
     <>
       {/* Header */}
@@ -242,6 +249,7 @@ const WBSDetailPanel: React.FC<WBSDetailPanelProps> = ({
               {wbs.wbs_code || `WBS #${wbs.id}`}
             </Typography>
             {approvalStatus && <StatusChip kind="approval" value={approvalStatus.approval_status} />}
+            {wbs.removed_from_schedule && <NotInScheduleChip />}
           </Box>
         </Box>
         <Tooltip title="Close">
@@ -312,7 +320,7 @@ const WBSDetailPanel: React.FC<WBSDetailPanelProps> = ({
                   </Typography>
                   <Grid container spacing={2} sx={{ mb: 2 }}>
                     <Grid size={{ xs: 12, sm: 6 }}>
-                      <StatCard label="PERT Estimate" value={formatCurrency(estimation.total_pert_estimate)} />
+                      <StatCard label="PERT Estimate" value={formatCurrency(estimation.total_pert_estimate)} hint={dutyHint} />
                     </Grid>
                     <Grid size={{ xs: 12, sm: 6 }}>
                       <StatCard label="Standard Deviation" value={formatCurrency(estimation.total_std_deviation)} />

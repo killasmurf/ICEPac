@@ -138,8 +138,8 @@ class TestImportServiceProcessImport:
             b"fake file contents", "test.mpp"
         )
 
-        # Verify old WBS items were deleted
-        service.wbs_repo.delete_by_project.assert_called_once_with(1)
+        # The schedule was merged; nothing was deleted
+        assert [w.wbs_title for w in mock_wbs_items] == ["Summary Task", "Child Task"]
 
         # Verify project was updated with metadata
         project_update_calls = service.project_repo.update.call_args_list

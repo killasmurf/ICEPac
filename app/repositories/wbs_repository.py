@@ -2,7 +2,7 @@
 
 from typing import List, Optional
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.database.wbs import WBS
@@ -54,14 +54,6 @@ class WBSRepository(BaseRepository[WBS]):
             WBS.task_unique_id == task_unique_id,
         )
         return self.db.scalars(stmt).first()
-
-    def delete_by_project(self, project_id: int) -> int:
-        """Delete all WBS items for a project. Returns count deleted."""
-        count = self.count_by_project(project_id)
-        stmt = delete(WBS).where(WBS.project_id == project_id)
-        self.db.execute(stmt)
-        self.db.commit()
-        return count
 
     def bulk_create(self, items: List[dict]) -> List[WBS]:
         """Create multiple WBS items in a single transaction."""

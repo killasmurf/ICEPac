@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
+    # Approval: may someone approve an estimate they submitted themselves?
+    # When True it is allowed but marked "self-approved".
+    ALLOW_SELF_APPROVAL: bool = True
+
     # CORS
     ALLOWED_ORIGINS: Union[List[str], str] = [
         "http://localhost:3000",

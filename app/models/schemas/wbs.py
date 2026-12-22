@@ -54,6 +54,8 @@ class WBSResponse(BaseModel):
     approver_date: Optional[datetime] = None
     estimate_revision: int = 0
     approval_status: str = "draft"
+    self_approved: bool = False
+    removed_from_schedule: bool = False
 
     created_at: datetime
     updated_at: datetime

@@ -1,8 +1,7 @@
 """Report repository with complex aggregation queries for cost rollups."""
 
-import math
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from sqlalchemy import func, literal
 from sqlalchemy.orm import Session
@@ -15,8 +14,17 @@ from app.models.database.report import ReportJob
 from app.models.database.risk import Risk
 from app.models.database.wbs import WBS
 from app.models.schemas.report import ReportFilter
+from app.services.rollup_service import (
+    Rollup,
+    cost_line,
+    is_open_risk,
+    local_content_fields,
+    rollup,
+    rollup_by,
+)
 
-Z_80 = 1.28  # z-score for 80% confidence
+# Audit entity types that belong to a project
+PROJECT_AUDIT_ENTITIES = ["Project", "WBS", "ResourceAssignment", "Risk"]
 
 
 class ReportRepository:
@@ -58,157 +66,134 @@ class ReportRepository:
             q = q.filter(WBS.approval_status == filters.approval_status)
         return q
 
+    # ── Assignment lines, costed by the shared rollup service ─
+
+    def _include_duty(self, filters: ReportFilter) -> bool:
+        project = self.db.get(Project, filters.project_id)
+        return bool(project and project.include_duty_in_totals)
+
+    def _lines(self, filters: ReportFilter) -> List[Any]:
+        """Filtered assignments with the WBS columns reports need."""
+        a = ResourceAssignment
+        return (
+            self._base_assignment_query(filters)
+            .with_entities(
+                a.id,
+                a.wbs_id,
+                a.resource_code,
+                a.supplier_code,
+                a.cost_type_code,
+                a.region_code,
+                a.estimating_technique_code,
+                a.best_estimate,
+                a.likely_estimate,
+                a.worst_estimate,
+                a.duty_pct,
+                a.import_content_pct,
+                a.aii_pct,
+                WBS.wbs_code,
+                WBS.wbs_title,
+                WBS.approval_status,
+                WBS.assumptions,
+            )
+            .order_by(WBS.wbs_code, WBS.id, a.resource_code, a.id)
+            .all()
+        )
+
+    @staticmethod
+    def _cost_columns(total: Rollup) -> Dict[str, Any]:
+        return {
+            "best_total": total.best,
+            "likely_total": total.likely,
+            "worst_total": total.worst,
+            "pert_total": total.pert,
+            "std_dev": total.std_dev,
+            "confidence_80_low": total.low,
+            "confidence_80_high": total.high,
+            "assignment_count": total.count,
+        }
+
+    @staticmethod
+    def _wbs_label(line: Any) -> str:
+        if line.wbs_code:
+            return f"{line.wbs_code} - {line.wbs_title}"
+        return line.wbs_title
+
     # ── Cost Rollup: Generic group-by ─────────────────────────
 
     def cost_rollup_by(
-        self, filters: ReportFilter, group_column, label_column=None
+        self, filters: ReportFilter, key: Callable[[Any], Optional[str]]
     ) -> List[Dict[str, Any]]:
-        """Generic cost rollup grouped by any column."""
-        q = self._base_assignment_query(filters)
-        rows = (
-            q.with_entities(
-                group_column.label("group_key"),
-                (label_column or group_column).label("group_label"),
-                func.sum(ResourceAssignment.best_estimate).label("best_total"),
-                func.sum(ResourceAssignment.likely_estimate).label("likely_total"),
-                func.sum(ResourceAssignment.worst_estimate).label("worst_total"),
-                func.count(ResourceAssignment.id).label("assignment_count"),
-            )
-            .group_by(group_column, label_column or group_column)
-            .order_by(func.sum(ResourceAssignment.likely_estimate).desc())
-            .all()
+        """Cost rollup grouped by a code, biggest likely cost first."""
+        groups = rollup_by(
+            self._lines(filters),
+            lambda line: key(line) or "Unassigned",
+            self._include_duty(filters),
         )
-        results = []
-        for row in rows:
-            best = float(row.best_total or 0)
-            likely = float(row.likely_total or 0)
-            worst = float(row.worst_total or 0)
-            pert = (best + 4 * likely + worst) / 6
-            std_dev = (worst - best) / 6
-            results.append(
-                {
-                    "group_key": row.group_key or "Unassigned",
-                    "group_label": row.group_label or "Unassigned",
-                    "best_total": best,
-                    "likely_total": likely,
-                    "worst_total": worst,
-                    "pert_total": pert,
-                    "std_dev": std_dev,
-                    "confidence_80_low": pert - Z_80 * std_dev,
-                    "confidence_80_high": pert + Z_80 * std_dev,
-                    "assignment_count": row.assignment_count,
-                }
+        return [
+            {"group_key": code, "group_label": code, **self._cost_columns(total)}
+            for code, total in sorted(
+                groups.items(), key=lambda kv: kv[1].likely, reverse=True
             )
-        return results
+        ]
 
     # ── Specific Cost Reports ─────────────────────────────────
 
     def cost_by_wbs(self, filters: ReportFilter) -> List[Dict[str, Any]]:
-        q = self._base_assignment_query(filters)
-        rows = (
-            q.with_entities(
-                WBS.id.label("group_key"),
-                WBS.wbs_title.label("group_label"),
-                WBS.wbs_code,
-                WBS.approval_status,
-                func.sum(ResourceAssignment.best_estimate).label("best_total"),
-                func.sum(ResourceAssignment.likely_estimate).label("likely_total"),
-                func.sum(ResourceAssignment.worst_estimate).label("worst_total"),
-                func.count(ResourceAssignment.id).label("assignment_count"),
-            )
-            .group_by(WBS.id, WBS.wbs_title, WBS.wbs_code, WBS.approval_status)
-            .order_by(WBS.wbs_code)
-            .all()
-        )
-        results = []
-        for row in rows:
-            best = float(row.best_total or 0)
-            likely = float(row.likely_total or 0)
-            worst = float(row.worst_total or 0)
-            pert = (best + 4 * likely + worst) / 6
-            std_dev = (worst - best) / 6
-            results.append(
-                {
-                    "group_key": str(row.group_key),
-                    "group_label": (
-                        f"{row.wbs_code} - {row.group_label}"
-                        if row.wbs_code
-                        else row.group_label
-                    ),
-                    "wbs_code": row.wbs_code,
-                    "approval_status": row.approval_status,
-                    "best_total": best,
-                    "likely_total": likely,
-                    "worst_total": worst,
-                    "pert_total": pert,
-                    "std_dev": std_dev,
-                    "confidence_80_low": pert - Z_80 * std_dev,
-                    "confidence_80_high": pert + Z_80 * std_dev,
-                    "assignment_count": row.assignment_count,
-                }
-            )
-        return results
+        lines = self._lines(filters)
+        first = {}
+        for line in lines:
+            first.setdefault(line.wbs_id, line)
+        groups = rollup_by(lines, lambda line: line.wbs_id, self._include_duty(filters))
+        return [
+            {
+                "group_key": str(wbs_id),
+                "group_label": self._wbs_label(first[wbs_id]),
+                "wbs_code": first[wbs_id].wbs_code,
+                "approval_status": first[wbs_id].approval_status,
+                **self._cost_columns(total),
+            }
+            for wbs_id, total in groups.items()
+        ]
 
     def cost_by_resource(self, filters: ReportFilter) -> List[Dict[str, Any]]:
-        return self.cost_rollup_by(filters, ResourceAssignment.resource_code)
+        return self.cost_rollup_by(filters, lambda a: a.resource_code)
 
     def cost_by_supplier(self, filters: ReportFilter) -> List[Dict[str, Any]]:
-        return self.cost_rollup_by(filters, ResourceAssignment.supplier_code)
+        return self.cost_rollup_by(filters, lambda a: a.supplier_code)
 
     def cost_by_eoc(self, filters: ReportFilter) -> List[Dict[str, Any]]:
-        return self.cost_rollup_by(filters, ResourceAssignment.cost_type_code)
+        return self.cost_rollup_by(filters, lambda a: a.cost_type_code)
 
     def cost_by_technique(self, filters: ReportFilter) -> List[Dict[str, Any]]:
-        return self.cost_rollup_by(
-            filters, ResourceAssignment.estimating_technique_code
-        )
+        return self.cost_rollup_by(filters, lambda a: a.estimating_technique_code)
 
     def cost_by_region(self, filters: ReportFilter) -> List[Dict[str, Any]]:
-        return self.cost_rollup_by(filters, ResourceAssignment.region_code)
+        return self.cost_rollup_by(filters, lambda a: a.region_code)
 
     # ── BOE Reports ───────────────────────────────────────────
 
     def boe_detailed(self, filters: ReportFilter) -> List[Dict[str, Any]]:
-        q = self._base_assignment_query(filters)
-        rows = (
-            q.with_entities(
-                WBS.wbs_code,
-                WBS.wbs_title.label("wbs_title"),
-                WBS.approval_status,
-                WBS.assumptions,
-                ResourceAssignment.resource_code,
-                ResourceAssignment.cost_type_code,
-                ResourceAssignment.estimating_technique_code,
-                ResourceAssignment.best_estimate,
-                ResourceAssignment.likely_estimate,
-                ResourceAssignment.worst_estimate,
+        include_duty = self._include_duty(filters)
+        results = []
+        for r in self._lines(filters):
+            cost = cost_line(r, include_duty)
+            results.append(
+                {
+                    "wbs_code": r.wbs_code or "",
+                    "wbs_title": r.wbs_title or "",
+                    "cost_type": r.cost_type_code or "",
+                    "technique": r.estimating_technique_code or "",
+                    "resource_code": r.resource_code or "",
+                    "best_estimate": cost.best,
+                    "likely_estimate": cost.likely,
+                    "worst_estimate": cost.worst,
+                    "pert_estimate": cost.pert,
+                    "assumptions": r.assumptions or "",
+                    "approval_status": r.approval_status or "draft",
+                }
             )
-            .order_by(WBS.wbs_code, ResourceAssignment.resource_code)
-            .all()
-        )
-        return [
-            {
-                "wbs_code": r.wbs_code or "",
-                "wbs_title": r.wbs_title or "",
-                "cost_type": r.cost_type_code or "",
-                "technique": r.estimating_technique_code or "",
-                "resource_code": r.resource_code or "",
-                "best_estimate": float(r.best_estimate or 0),
-                "likely_estimate": float(r.likely_estimate or 0),
-                "worst_estimate": float(r.worst_estimate or 0),
-                # Numeric columns come back as Decimal on PostgreSQL; mixing
-                # Decimal with float raises TypeError, so cast every term.
-                "pert_estimate": (
-                    float(r.best_estimate or 0)
-                    + 4 * float(r.likely_estimate or 0)
-                    + float(r.worst_estimate or 0)
-                )
-                / 6,
-                "assumptions": r.assumptions or "",
-                "approval_status": r.approval_status or "draft",
-            }
-            for r in rows
-        ]
+        return results
 
     def boe_summary(self, filters: ReportFilter) -> List[Dict[str, Any]]:
         return self.cost_by_wbs(filters)
@@ -259,6 +244,7 @@ class ReportRepository:
             prob_weight = self._get_weight(ProbabilityLevel, r.probability_code)
             sev_weight = self._get_weight(SeverityLevel, r.severity_code)
             exposure = float(r.risk_cost or 0) * prob_weight * sev_weight
+            is_open = is_open_risk(r.status)
             results.append(
                 {
                     "wbs_code": r.wbs_code or "",
@@ -267,7 +253,8 @@ class ReportRepository:
                     "category": r.risk_category_code or "",
                     "probability": r.probability_code or "",
                     "severity": r.severity_code or "",
-                    "exposure": exposure,
+                    "exposure": exposure if is_open else 0.0,
+                    "closed_exposure": 0.0 if is_open else exposure,
                     "mitigation": r.mitigation_plan or "",
                     "status": r.status or "open",
                 }
@@ -275,7 +262,7 @@ class ReportRepository:
         return results
 
     def risk_summary(self, filters: ReportFilter) -> List[Dict[str, Any]]:
-        """Risk summary grouped by category."""
+        """Open risks and exposure by category; closed exposure apart."""
         risks = self.risk_assessment(filters)
         by_cat: Dict[str, Dict] = {}
         for r in risks:
@@ -286,20 +273,70 @@ class ReportRepository:
                     "group_label": cat,
                     "risk_count": 0,
                     "total_exposure": 0,
+                    "closed_exposure": 0,
                 }
-            by_cat[cat]["risk_count"] += 1
+            if is_open_risk(r["status"]):
+                by_cat[cat]["risk_count"] += 1
             by_cat[cat]["total_exposure"] += r["exposure"]
+            by_cat[cat]["closed_exposure"] += r["closed_exposure"]
         return sorted(by_cat.values(), key=lambda x: x["total_exposure"], reverse=True)
+
+    # ── Local content ─────────────────────────────────────────
+
+    def local_content(self, filters: ReportFilter) -> List[Dict[str, Any]]:
+        """Australian and imported cost by supplier, WBS item and cost type."""
+        lines = self._lines(filters)
+        rows = []
+        for breakdown, key in (
+            ("Supplier", lambda a: a.supplier_code or "Unassigned"),
+            ("WBS item", lambda a: (a.wbs_id, self._wbs_label(a))),
+            ("Cost type", lambda a: a.cost_type_code or "Unassigned"),
+        ):
+            for label, total in rollup_by(lines, key).items():
+                rows.append(
+                    {
+                        "breakdown": breakdown,
+                        "group_label": (
+                            label[1] if isinstance(label, tuple) else label
+                        ),
+                        **self._local_content_columns(total),
+                    }
+                )
+        return rows
+
+    def local_content_totals(self, filters: ReportFilter) -> Dict[str, Any]:
+        """Project figures: the breakdowns repeat each line, so never sum them."""
+        return self._local_content_columns(rollup(self._lines(filters)))
+
+    @staticmethod
+    def _local_content_columns(total: Rollup) -> Dict[str, Any]:
+        fields = local_content_fields(total)
+        columns = {"base_cost": total.base_pert}
+        for name in (
+            "aii_pct",
+            "aii_amount",
+            "import_content_pct",
+            "import_content_amount",
+            "unclassified_pct",
+            "unclassified_amount",
+            "total_duty",
+        ):
+            columns[name] = fields[name] or 0.0
+        return columns
 
     # ── Audit Reports ─────────────────────────────────────────
 
     def audit_log_query(
         self,
         filters: ReportFilter,
-        action_filter: Optional[str] = None,
-        entity_filter: Optional[str] = None,
+        actions: Optional[List[str]] = None,
+        entities: Optional[List[str]] = None,
+        limit: int = 1000,
     ) -> List[Dict[str, Any]]:
-        q = self.db.query(AuditLog)
+        """Audit rows about this project's own records, newest first."""
+        q = self.db.query(AuditLog).filter(
+            AuditLog.entity_type.in_(entities or PROJECT_AUDIT_ENTITIES)
+        )
         if filters.date_from:
             q = q.filter(
                 AuditLog.created_at
@@ -310,48 +347,72 @@ class ReportRepository:
                 AuditLog.created_at
                 <= datetime.combine(filters.date_to, datetime.max.time())
             )
-        if action_filter:
-            q = q.filter(AuditLog.action == action_filter)
-        if entity_filter:
-            q = q.filter(AuditLog.entity_type == entity_filter)
+        if actions:
+            q = q.filter(AuditLog.action.in_(actions))
 
-        rows = q.order_by(AuditLog.created_at.desc()).limit(1000).all()
-        return [
-            {
-                "timestamp": r.created_at.isoformat() if r.created_at else "",
-                "user_id": r.user_id,
-                "action": r.action or "",
-                "entity_type": r.entity_type or "",
-                "entity_id": r.entity_id,
-                "details": str(r.new_values or r.old_values or ""),
-            }
-            for r in rows
-        ]
+        belongs = self._project_audit_filter(filters.project_id)
+        results = []
+        for r in q.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()):
+            if not belongs(r):
+                continue
+            results.append(
+                {
+                    "timestamp": r.created_at.isoformat() if r.created_at else "",
+                    "user": r.user.username if r.user else "",
+                    "action": r.action or "",
+                    "entity_type": r.entity_type or "",
+                    "entity_id": r.entity_id,
+                    "details": str(r.new_values or r.old_values or ""),
+                }
+            )
+            if len(results) >= limit:
+                break
+        return results
+
+    def _project_audit_filter(self, project_id: int) -> Callable[[AuditLog], bool]:
+        """Test whether an audit row is about the project.
+
+        The log has no project column. Assignment and risk rows carry their
+        parent's id in the logged values, which also works after a delete.
+        """
+        wbs_ids = {
+            i for (i,) in self.db.query(WBS.id).filter(WBS.project_id == project_id)
+        }
+
+        def belongs(log: AuditLog) -> bool:
+            if log.entity_type == "Project":
+                return log.entity_id == project_id
+            if log.entity_type == "WBS":
+                return log.entity_id in wbs_ids
+            values = log.new_values or log.old_values or {}
+            if values.get("project_id") is not None:
+                return int(values["project_id"]) == project_id
+            wbs_id = values.get("wbs_id")
+            return wbs_id is not None and int(wbs_id) in wbs_ids
+
+        return belongs
 
     # ── Resource Utilization ──────────────────────────────────
 
     def resource_utilization(self, filters: ReportFilter) -> List[Dict[str, Any]]:
-        q = self._base_assignment_query(filters)
-        rows = (
-            q.with_entities(
-                ResourceAssignment.resource_code,
-                func.count(ResourceAssignment.id).label("assignment_count"),
-                func.count(func.distinct(ResourceAssignment.wbs_id)).label("wbs_count"),
-                func.sum(ResourceAssignment.likely_estimate).label("total_likely"),
-            )
-            .group_by(ResourceAssignment.resource_code)
-            .order_by(func.sum(ResourceAssignment.likely_estimate).desc())
-            .all()
+        lines = self._lines(filters)
+        wbs_ids: Dict[str, set] = {}
+        for line in lines:
+            wbs_ids.setdefault(line.resource_code, set()).add(line.wbs_id)
+        groups = rollup_by(
+            lines, lambda line: line.resource_code, self._include_duty(filters)
         )
         return [
             {
-                "group_key": r.resource_code,
-                "group_label": r.resource_code,
-                "assignment_count": r.assignment_count,
-                "wbs_count": r.wbs_count,
-                "total_likely": float(r.total_likely or 0),
+                "group_key": code,
+                "group_label": code,
+                "assignment_count": total.count,
+                "wbs_count": len(wbs_ids[code]),
+                "total_likely": total.likely,
             }
-            for r in rows
+            for code, total in sorted(
+                groups.items(), key=lambda kv: kv[1].likely, reverse=True
+            )
         ]
 
     # ── Project Summary ───────────────────────────────────────
@@ -369,33 +430,11 @@ class ReportRepository:
             .scalar()
             or 0
         )
-        assignment_count = (
-            self.db.query(func.count(ResourceAssignment.id))
-            .join(WBS, ResourceAssignment.wbs_id == WBS.id)
-            .filter(WBS.project_id == filters.project_id)
-            .scalar()
-            or 0
+        risk_count = sum(
+            1 for r in self.risk_assessment(filters) if is_open_risk(r["status"])
         )
-        wbs_risk_count = (
-            self.db.query(func.count(Risk.id))
-            .join(WBS, Risk.wbs_id == WBS.id)
-            .filter(WBS.project_id == filters.project_id)
-            .scalar()
-            or 0
-        )
-        project_risk_count = (
-            self.db.query(func.count(Risk.id))
-            .filter(Risk.project_id == filters.project_id)
-            .scalar()
-            or 0
-        )
-        risk_count = wbs_risk_count + project_risk_count
-
-        cost_data = self.cost_by_wbs(filters)
-        total_pert = sum(r["pert_total"] for r in cost_data)
-        total_std = (
-            math.sqrt(sum(r["std_dev"] ** 2 for r in cost_data)) if cost_data else 0
-        )
+        total = rollup(self._lines(filters), self._include_duty(filters))
+        content = local_content_fields(total, project.local_content_target_pct)
 
         return [
             {
@@ -404,12 +443,15 @@ class ReportRepository:
                 "project_manager": project.project_manager or "",
                 "status": getattr(project.status, "value", project.status) or "",
                 "wbs_count": wbs_count,
-                "assignment_count": assignment_count,
+                "assignment_count": total.count,
                 "risk_count": risk_count,
-                "total_pert": total_pert,
-                "combined_std_dev": total_std,
-                "confidence_80_low": total_pert - Z_80 * total_std,
-                "confidence_80_high": total_pert + Z_80 * total_std,
+                "total_pert": total.pert,
+                "combined_std_dev": total.std_dev,
+                "confidence_80_low": total.low,
+                "confidence_80_high": total.high,
+                "aii_pct": content["aii_pct"] or 0.0,
+                "import_content_pct": content["import_content_pct"] or 0.0,
+                "total_duty": content["total_duty"],
             }
         ]
 

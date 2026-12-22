@@ -2,6 +2,8 @@ fastapi>=0.115.0,<1.0.0
 uvicorn[standard]>=0.30.0,<1.0.0
 python-multipart>=0.0.12
 JPype1>=1.4.1,<2.0.0
+# MPXJ with the libraries it needs to read .mpp and .xml (the bare JAR has none)
+mpxj==12.0.0
 boto3>=1.29.0,<2.0.0
 pydantic>=2.5.0,<3.0.0
 pydantic-settings>=2.1.0,<3.0.0

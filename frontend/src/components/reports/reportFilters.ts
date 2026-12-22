@@ -38,6 +38,7 @@ export const APPROVAL_STATUSES = [
   { value: 'draft', label: 'Draft' },
   { value: 'submitted', label: 'Submitted' },
   { value: 'approved', label: 'Approved' },
+  { value: 'rejected', label: 'Rejected' },
 ] as const;
 
 const ASSIGNMENT_FILTERS: FilterKey[] = [

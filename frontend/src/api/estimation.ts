@@ -17,11 +17,15 @@ export interface Assignment {
   best_estimate: number;
   likely_estimate: number;
   worst_estimate: number;
-  duty_pct: number;
-  import_content_pct: number;
-  aii_pct: number;
+  /** Duty rate on the imported part. null means "not entered", which is not 0. */
+  duty_pct: number | null;
+  import_content_pct: number | null;
+  /** Australian Industry Involvement, the Australian share of the cost. */
+  aii_pct: number | null;
   pert_estimate: number;
   std_deviation: number;
+  /** PERT x import content % x duty %. Recorded even when the project leaves duty out of its totals. */
+  duty_amount: number;
   created_at: string;
   updated_at: string;
 }
@@ -36,9 +40,9 @@ export interface AssignmentCreate {
   best_estimate?: number;
   likely_estimate?: number;
   worst_estimate?: number;
-  duty_pct?: number;
-  import_content_pct?: number;
-  aii_pct?: number;
+  duty_pct?: number | null;
+  import_content_pct?: number | null;
+  aii_pct?: number | null;
 }
 
 export interface AssignmentUpdate {
@@ -51,9 +55,9 @@ export interface AssignmentUpdate {
   best_estimate?: number;
   likely_estimate?: number;
   worst_estimate?: number;
-  duty_pct?: number;
-  import_content_pct?: number;
-  aii_pct?: number;
+  duty_pct?: number | null;
+  import_content_pct?: number | null;
+  aii_pct?: number | null;
 }
 
 export interface AssignmentListResponse {
@@ -125,6 +129,8 @@ export interface WBSCostSummary {
   confidence_80_high: number;
   risk_count: number;
   total_risk_exposure: number;
+  total_duty?: number;
+  include_duty_in_totals?: boolean;
   risk_adjusted_estimate: number;
   approval_status: string;
 }
@@ -154,6 +160,17 @@ export interface ProjectEstimationSummary {
   confidence_80_high: number;
   total_risks: number;
   total_risk_exposure: number;
+  /** Closed risks are left out of the counts and totals above. */
+  closed_risks?: number;
+  closed_risk_exposure?: number;
+  /** Duty and local content. Percentages are of cost before duty; null when the project has no cost. */
+  include_duty_in_totals?: boolean;
+  total_duty?: number;
+  aii_pct?: number | null;
+  import_content_pct?: number | null;
+  unclassified_pct?: number | null;
+  local_content_target_pct?: number | null;
+  local_content_shortfall?: number | null;
   risk_adjusted_estimate: number;
   by_cost_type: CostBreakdownItem[];
   by_region: CostBreakdownItem[];
@@ -166,7 +183,7 @@ export interface ProjectEstimationSummary {
 // Approval types
 // ============================================================
 
-export type ApprovalActionType = 'submit' | 'approve' | 'reject' | 'reset';
+export type ApprovalActionType = 'submit' | 'approve' | 'reject' | 'reset' | 'revise';
 
 export interface ApprovalAction {
   action: ApprovalActionType;
@@ -179,6 +196,20 @@ export interface WBSApprovalResponse {
   approver: string | null;
   approver_date: string | null;
   estimate_revision: number;
+  submitted_by?: string | null;
+  /** The approver had submitted the estimate themselves. */
+  self_approved?: boolean;
+}
+
+/** A read-only copy of an estimate, kept when it was approved. */
+export interface EstimateRevision {
+  id: number;
+  wbs_id: number;
+  revision: number;
+  approver: string | null;
+  approved_at: string | null;
+  self_approved: boolean;
+  total_pert: number;
 }
 
 // ============================================================
@@ -193,18 +224,18 @@ const ASSIGNMENT_NUMERIC = [
   'best_estimate',
   'likely_estimate',
   'worst_estimate',
-  'duty_pct',
-  'import_content_pct',
-  'aii_pct',
   'pert_estimate',
   'std_deviation',
+  'duty_amount',
 ] as const;
+const ASSIGNMENT_PERCENT = ['duty_pct', 'import_content_pct', 'aii_pct'] as const;
 
-export type RawAssignment = Raw<Assignment, (typeof ASSIGNMENT_NUMERIC)[number]>;
+export type RawAssignment = Raw<Assignment, (typeof ASSIGNMENT_NUMERIC)[number] | (typeof ASSIGNMENT_PERCENT)[number]>;
 
 export function normalizeAssignment(raw: RawAssignment): Assignment {
   const out = { ...raw } as Record<string, unknown>;
   for (const key of ASSIGNMENT_NUMERIC) out[key] = toNumberOr0(raw[key]);
+  for (const key of ASSIGNMENT_PERCENT) out[key] = toNumber(raw[key]); // blank stays blank
   return out as unknown as Assignment;
 }
 
@@ -417,4 +448,10 @@ export function calculate80ConfidenceInterval(
     low: pert - z * stdDev,
     high: pert + z * stdDev,
   };
+}
+
+/** Approved revisions of a WBS item's estimate, newest first. */
+export async function getEstimateRevisions(projectId: number, wbsId: number): Promise<EstimateRevision[]> {
+  const response = await client.get<{ items: EstimateRevision[] }>(`/projects/${projectId}/wbs/${wbsId}/revisions`);
+  return response.data.items;
 }

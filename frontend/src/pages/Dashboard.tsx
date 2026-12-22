@@ -106,8 +106,8 @@ const Dashboard: React.FC = () => {
         icon: <AssignmentTurnedInOutlined />,
       },
       {
-        // The stats endpoint counts every risk, not only open ones, so the label says "Risks".
-        label: 'Risks',
+        // Closed risks are not counted.
+        label: 'Open risks',
         value: s ? formatNumber(s.estimation.risks) : null,
         hint: s ? `across ${pluralise(s.projects.total, 'project')}` : undefined,
         icon: <WarningAmberOutlined />,

@@ -13,13 +13,15 @@ from app.models.database.project import Project
 from app.models.database.report import ReportJob
 from app.models.database.resource import Resource, Supplier
 from app.models.database.risk import Risk
-from app.models.database.user import User
+from app.models.database.user import User, UserRole
 from app.models.database.wbs import WBS
 from app.models.schemas.dashboard import (
     ApprovalTotals,
     PortfolioProject,
     PortfolioResponse,
 )
+from app.models.schemas.report import ReportType
+from app.services.rollup_service import CLOSED_RISK_STATUS, cost_line
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -60,25 +62,11 @@ async def dashboard_stats(
             .filter(ResourceAssignment.wbs_id.in_(live_wbs))
             .scalar()
             or 0,
-            "risks": db.query(func.count(Risk.id)).filter(live_risks).scalar() or 0,
-            "total_pert": round(
-                float(
-                    db.query(
-                        func.sum(
-                            (
-                                ResourceAssignment.best_estimate
-                                + 4 * ResourceAssignment.likely_estimate
-                                + ResourceAssignment.worst_estimate
-                            )
-                            / 6
-                        )
-                    )
-                    .filter(ResourceAssignment.wbs_id.in_(live_wbs))
-                    .scalar()
-                    or 0
-                ),
-                2,
-            ),
+            "risks": db.query(func.count(Risk.id))
+            .filter(live_risks, _open_risk())
+            .scalar()
+            or 0,
+            "total_pert": round(sum(_pert_by_project(db).values()), 2),
         },
         "admin": {
             "users": db.query(func.count(User.id)).scalar() or 0,
@@ -97,12 +85,14 @@ async def dashboard_stats(
         },
         "reports": {
             "generated": db.query(func.count(ReportJob.id)).scalar() or 0,
-            "available_types": 16,
+            "available_types": len(ReportType),
         },
         "help": {
             "topics": db.query(func.count(HelpTopic.id)).scalar() or 0,
         },
-        "recent_activity": _recent_activity(db),
+        "recent_activity": _recent_activity(
+            db, include_accounts=current_user.role == UserRole.ADMIN
+        ),
     }
 
 
@@ -133,32 +123,14 @@ async def dashboard_portfolio(
         if approval_status in approval_totals:
             approval_totals[approval_status] += count
 
-    # PERT total per project (assignment -> WBS -> project)
-    pert_rows = (
-        db.query(
-            WBS.project_id,
-            func.sum(
-                (
-                    ResourceAssignment.best_estimate
-                    + 4 * ResourceAssignment.likely_estimate
-                    + ResourceAssignment.worst_estimate
-                )
-                / 6
-            ),
-        )
-        .join(WBS, ResourceAssignment.wbs_id == WBS.id)
-        .filter(WBS.project_id.in_(live))
-        .group_by(WBS.project_id)
-        .all()
-    )
-    pert_by_project = {pid: float(total or 0) for pid, total in pert_rows}
+    pert_by_project = _pert_by_project(db)
 
     # Risks: WBS-level (via WBS) and project-level (direct); XOR, so no overlap
     risk_by_project: dict = {}
     wbs_risk_rows = (
         db.query(WBS.project_id, func.count(Risk.id))
         .join(WBS, Risk.wbs_id == WBS.id)
-        .filter(WBS.project_id.in_(live))
+        .filter(WBS.project_id.in_(live), _open_risk())
         .group_by(WBS.project_id)
         .all()
     )
@@ -166,7 +138,7 @@ async def dashboard_portfolio(
         risk_by_project[pid] = risk_by_project.get(pid, 0) + count
     direct_risk_rows = (
         db.query(Risk.project_id, func.count(Risk.id))
-        .filter(Risk.project_id.in_(live))
+        .filter(Risk.project_id.in_(live), _open_risk())
         .group_by(Risk.project_id)
         .all()
     )
@@ -243,9 +215,45 @@ def _live_project_ids(db: Session):
     return db.query(Project.id).filter(Project.archived.is_(False))
 
 
-def _recent_activity(db: Session, limit: int = 5) -> list:
-    """Get most recent audit log entries."""
-    logs = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(limit).all()
+def _open_risk():
+    """SQL form of ``rollup_service.is_open_risk``."""
+    return func.lower(func.coalesce(Risk.status, "open")) != CLOSED_RISK_STATUS
+
+
+def _pert_by_project(db: Session) -> dict:
+    """PERT total of each live project, from the shared rollup service."""
+    a = ResourceAssignment
+    rows = (
+        db.query(
+            WBS.project_id,
+            Project.include_duty_in_totals,
+            a.best_estimate,
+            a.likely_estimate,
+            a.worst_estimate,
+            a.duty_pct,
+            a.import_content_pct,
+            a.aii_pct,
+        )
+        .join(WBS, a.wbs_id == WBS.id)
+        .join(Project, WBS.project_id == Project.id)
+        .filter(Project.archived.is_(False))
+        .all()
+    )
+    totals: dict = {}
+    for row in rows:
+        pert = cost_line(row, bool(row.include_duty_in_totals)).pert
+        totals[row.project_id] = totals.get(row.project_id, 0.0) + pert
+    return totals
+
+
+def _recent_activity(
+    db: Session, limit: int = 5, include_accounts: bool = False
+) -> list:
+    """Most recent audit entries; sign-ins and account changes for admins only."""
+    query = db.query(AuditLog)
+    if not include_accounts:
+        query = query.filter(AuditLog.entity_type != "User")
+    logs = query.order_by(AuditLog.created_at.desc()).limit(limit).all()
     return [
         {
             "id": log.id,

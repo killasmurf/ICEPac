@@ -221,7 +221,7 @@ Return HTML to browser
 
 3. **Tracking Metrics:**
    - Duty percentage
-   - AII (Actual Import Implementation) percentage
+   - AII (Australian Industry Involvement) percentage
    - Import content percentage
    - Contingency management
 
@@ -365,7 +365,7 @@ Return HTML to browser
 - BestEstimate, LikelyEstimate, WorstEstimate
 - Duty (percentage)
 - Import_ContentPct
-- AIIPct (Actual Import Implementation)
+- AIIPct (Australian Industry Involvement)
 - Supplier_code (FK)
 - CostType_code (FK)
 - Region_code (FK)

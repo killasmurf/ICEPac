@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.models.database.project import Project
 from app.models.database.wbs import WBS
 from app.services.estimation_service import EstimationService
+from app.services.rollup_service import confidence_80
 
 
 class TestEstimationService:
@@ -51,8 +52,13 @@ class TestEstimationService:
         for i in range(3):
             assignment = MagicMock()
             assignment.id = i + 1
-            assignment.pert_estimate = 100.0  # Each assignment = 100
-            assignment.std_deviation = 10.0  # Each std dev = 10
+            # PERT (70 + 4 x 100 + 130) / 6 = 100, std dev (130 - 70) / 6 = 10
+            assignment.best_estimate = 70.0
+            assignment.likely_estimate = 100.0
+            assignment.worst_estimate = 130.0
+            assignment.duty_pct = None
+            assignment.import_content_pct = None
+            assignment.aii_pct = None
             assignments.append(assignment)
         return assignments
 
@@ -92,6 +98,7 @@ class TestEstimationService:
         # 3 assignments x 100 PERT = 300 total
         assert result.total_pert_estimate == 300.0
         assert result.assignment_count == 3
+        assert abs(result.total_std_deviation - math.sqrt(300)) < 1e-9
 
     def test_combined_std_deviation(self, estimation_service):
         """Test combined standard deviation: sqrt(sum of variances)."""
@@ -112,7 +119,7 @@ class TestEstimationService:
         std_dev = 17.32
         z_80 = 1.28
 
-        low, high = estimation_service._compute_confidence_interval(pert, std_dev)
+        low, high = confidence_80(pert, std_dev)
 
         expected_low = pert - z_80 * std_dev
         expected_high = pert + z_80 * std_dev

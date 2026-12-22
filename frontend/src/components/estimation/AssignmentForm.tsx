@@ -11,7 +11,7 @@ import { resourcesApi } from '../../api/admin';
 import { PertRangeBar } from '../common/PertRangeBar';
 import { formatCurrency } from '../../utils/format';
 import { FormDialog } from '../common/FormDialog';
-import { currencySymbol, parseAmount, validatePercent, validateThreePoint } from './estimationUtils';
+import { currencySymbol, parseAmount, validateOptionalPercent, validateThreePoint } from './estimationUtils';
 
 interface AssignmentFormProps {
   open: boolean;
@@ -48,6 +48,9 @@ export interface AssignmentFormDraft {
 
 type FormState = AssignmentFormDraft;
 
+/** A percentage that was never entered shows as blank, not 0. */
+const percentText = (value: number | null) => (value === null ? '' : String(value));
+
 const toFormData = (assignment?: Assignment | null): FormState =>
   assignment
     ? {
@@ -60,9 +63,9 @@ const toFormData = (assignment?: Assignment | null): FormState =>
         best_estimate: String(assignment.best_estimate),
         likely_estimate: String(assignment.likely_estimate),
         worst_estimate: String(assignment.worst_estimate),
-        duty_pct: String(assignment.duty_pct),
-        import_content_pct: String(assignment.import_content_pct),
-        aii_pct: String(assignment.aii_pct),
+        duty_pct: percentText(assignment.duty_pct),
+        import_content_pct: percentText(assignment.import_content_pct),
+        aii_pct: percentText(assignment.aii_pct),
       }
     : {
         resource_code: '',
@@ -74,9 +77,9 @@ const toFormData = (assignment?: Assignment | null): FormState =>
         best_estimate: '0',
         likely_estimate: '0',
         worst_estimate: '0',
-        duty_pct: '0',
-        import_content_pct: '0',
-        aii_pct: '0',
+        duty_pct: '',
+        import_content_pct: '',
+        aii_pct: '',
       };
 
 /** Keep an edited record's current code selectable even when the lookup list has not loaded it. */
@@ -153,10 +156,14 @@ const AssignmentForm: React.FC<AssignmentFormProps> = ({
     worst: formData.worst_estimate,
   });
   const percentErrors = {
-    duty_pct: validatePercent(formData.duty_pct),
-    import_content_pct: validatePercent(formData.import_content_pct),
-    aii_pct: validatePercent(formData.aii_pct),
+    duty_pct: validateOptionalPercent(formData.duty_pct),
+    import_content_pct: validateOptionalPercent(formData.import_content_pct),
+    aii_pct: validateOptionalPercent(formData.aii_pct),
   };
+  const contentTotal = (parseAmount(formData.aii_pct) ?? 0) + (parseAmount(formData.import_content_pct) ?? 0);
+  if (!percentErrors.aii_pct && !percentErrors.import_content_pct && contentTotal > 100) {
+    percentErrors.import_content_pct = 'Australian and import content cannot exceed 100%';
+  }
   const resourceMissing = !formData.resource_code;
   const invalid =
     resourceMissing || Object.keys(threePointErrors).length > 0 || Object.values(percentErrors).some(Boolean);
@@ -175,9 +182,9 @@ const AssignmentForm: React.FC<AssignmentFormProps> = ({
         best_estimate: parseAmount(formData.best_estimate) ?? 0,
         likely_estimate: parseAmount(formData.likely_estimate) ?? 0,
         worst_estimate: parseAmount(formData.worst_estimate) ?? 0,
-        duty_pct: parseAmount(formData.duty_pct) ?? 0,
-        import_content_pct: parseAmount(formData.import_content_pct) ?? 0,
-        aii_pct: parseAmount(formData.aii_pct) ?? 0,
+        duty_pct: parseAmount(formData.duty_pct),
+        import_content_pct: parseAmount(formData.import_content_pct),
+        aii_pct: parseAmount(formData.aii_pct),
       });
       onClose();
     } catch {
@@ -194,6 +201,10 @@ const AssignmentForm: React.FC<AssignmentFormProps> = ({
   const worst = parseAmount(formData.worst_estimate) ?? 0;
   const pert = previewReady ? calculatePERT(best, likely, worst) : null;
   const stdDev = previewReady ? calculateStdDeviation(best, worst) : null;
+
+  const dutyAmount =
+    ((pert ?? 0) * (parseAmount(formData.import_content_pct) ?? 0) * (parseAmount(formData.duty_pct) ?? 0)) / 10000;
+  const dutyHint = dutyAmount > 0 ? `${formatCurrency(dutyAmount)} on the imported part` : 'Rate on the imported part';
 
   const isEdit = !!assignment;
   const symbol = currencySymbol();
@@ -231,7 +242,7 @@ const AssignmentForm: React.FC<AssignmentFormProps> = ({
     </Grid>
   );
 
-  const percentField = (field: 'duty_pct' | 'import_content_pct' | 'aii_pct', label: string) => (
+  const percentField = (field: 'duty_pct' | 'import_content_pct' | 'aii_pct', label: string, hint: string) => (
     <Grid size={{ xs: 12, sm: 4 }}>
       <TextField
         fullWidth
@@ -240,7 +251,7 @@ const AssignmentForm: React.FC<AssignmentFormProps> = ({
         value={formData[field]}
         onChange={handleChange(field)}
         error={!!percentErrors[field]}
-        helperText={percentErrors[field] ?? '0 to 100'}
+        helperText={percentErrors[field] ?? hint}
         slotProps={{
           input: { endAdornment: <InputAdornment position="end">%</InputAdornment> },
           htmlInput: { min: 0, max: 100, step: 0.1 },
@@ -388,13 +399,16 @@ const AssignmentForm: React.FC<AssignmentFormProps> = ({
         <Grid size={{ xs: 12 }}>
           <Divider sx={{ my: 1 }} />
           <Typography variant="subtitle1" component="h3" gutterBottom>
-            Additional Factors
+            Local Content and Duty
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            Leave a percentage blank if it is not known yet. Blank cost is reported as not stated.
           </Typography>
         </Grid>
 
-        {percentField('duty_pct', 'Duty %')}
-        {percentField('import_content_pct', 'Import Content %')}
-        {percentField('aii_pct', 'AII %')}
+        {percentField('aii_pct', 'Australian content (AII) %', 'Australian Industry Involvement')}
+        {percentField('import_content_pct', 'Import Content %', 'Imported share of the cost')}
+        {percentField('duty_pct', 'Duty %', dutyHint)}
       </Grid>
     </FormDialog>
   );

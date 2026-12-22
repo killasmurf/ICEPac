@@ -28,6 +28,7 @@ const perWbs = Object.fromEntries(
       `GET /projects/1/wbs/${id}/approval`,
       { wbs_id: id, approval_status: 'draft', approver: null, approver_date: null, estimate_revision: 1 },
     ],
+    [`GET /projects/1/wbs/${id}/revisions`, { items: [], total: 0 }],
     [
       `GET /projects/1/wbs/${id}/estimation`,
       {

@@ -33,10 +33,10 @@ class ResourceAssignment(Base):
     likely_estimate = Column(Numeric(18, 2), default=0)
     worst_estimate = Column(Numeric(18, 2), default=0)
 
-    # Tracking percentages
-    duty_pct = Column(Numeric(5, 2), default=100)
-    import_content_pct = Column(Numeric(5, 2), default=0)
-    aii_pct = Column(Numeric(5, 2), default=0)  # Actual Import Implementation
+    # Local content and duty. NULL means "not entered", which is not the same as 0.
+    duty_pct = Column(Numeric(5, 2), nullable=True)  # rate on the imported part
+    import_content_pct = Column(Numeric(5, 2), nullable=True)
+    aii_pct = Column(Numeric(5, 2), nullable=True)  # Australian Industry Involvement
 
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(
@@ -57,6 +57,12 @@ class ResourceAssignment(Base):
     def std_deviation(self) -> float:
         """Standard deviation: (Worst - Best) / 6"""
         return float((self.worst_estimate - self.best_estimate) / 6)
+
+    @property
+    def duty_amount(self) -> float:
+        """Duty on the imported part: PERT x import content % x duty %."""
+        rate = float(self.import_content_pct or 0) * float(self.duty_pct or 0)
+        return self.pert_estimate * rate / 10000
 
     def __repr__(self):
         return (

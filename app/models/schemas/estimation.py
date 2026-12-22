@@ -22,9 +22,14 @@ class WBSCostSummary(BaseModel):
     confidence_80_low: float = 0.0
     confidence_80_high: float = 0.0
 
-    # Risk aggregates
+    # Duty on imported content; part of the totals only when the project says so
+    total_duty: float = 0.0
+    include_duty_in_totals: bool = False
+
+    # Risk aggregates: open risks only
     risk_count: int = 0
     total_risk_exposure: float = 0.0
+    closed_risk_exposure: float = 0.0
 
     # Risk-adjusted estimate
     risk_adjusted_estimate: float = 0.0
@@ -67,10 +72,24 @@ class ProjectEstimationSummary(BaseModel):
     confidence_80_low: float = 0.0
     confidence_80_high: float = 0.0
 
-    # Risks
+    # Risks: open only; closed ones are reported apart
     total_risks: int = 0
     total_risk_exposure: float = 0.0
+    closed_risks: int = 0
+    closed_risk_exposure: float = 0.0
     risk_adjusted_estimate: float = 0.0
+
+    # Duty and local content (percentages of cost before duty)
+    include_duty_in_totals: bool = False
+    total_duty: float = 0.0
+    aii_pct: Optional[float] = None
+    import_content_pct: Optional[float] = None
+    unclassified_pct: Optional[float] = None
+    aii_amount: float = 0.0
+    import_content_amount: float = 0.0
+    unclassified_amount: float = 0.0
+    local_content_target_pct: Optional[float] = None
+    local_content_shortfall: Optional[float] = None
 
     # Breakdowns
     by_cost_type: list[CostBreakdownItem] = []
@@ -85,7 +104,7 @@ class ProjectEstimationSummary(BaseModel):
 class ApprovalAction(BaseModel):
     """Schema for approval workflow actions."""
 
-    action: str = Field(..., pattern="^(submit|approve|reject|reset)$")
+    action: str = Field(..., pattern="^(submit|approve|reject|reset|revise)$")
     comment: Optional[str] = None
 
 
@@ -98,5 +117,28 @@ class WBSApprovalResponse(BaseModel):
     approver: Optional[str] = None
     approver_date: Optional[datetime] = None
     estimate_revision: int = 0
+    submitted_by: Optional[str] = None
+    self_approved: bool = False
 
     model_config = {"from_attributes": True}
+
+
+class EstimateRevisionResponse(BaseModel):
+    """A kept copy of an approved estimate."""
+
+    id: int
+    wbs_id: int
+    revision: int
+    approver: Optional[str] = None
+    approved_at: Optional[datetime] = None
+    self_approved: bool = False
+    total_pert: float = 0.0
+    assignments: list[dict] = []
+    risks: list[dict] = []
+
+    model_config = {"from_attributes": True}
+
+
+class EstimateRevisionListResponse(BaseModel):
+    items: list[EstimateRevisionResponse]
+    total: int

@@ -8,6 +8,9 @@ and no workaround for the approval endpoint. The first run (`main` at da9b36e) h
 findings F-01 to F-11 and F-14; those are fixed (see the Status column below). The re-run also found F-17
 (timestamps shown 11 hours early in Melbourne), fixed in the same change as this update.
 
+**Update (2026-12-22):** the suite now has 49 tests. `stage1.spec.ts` covers the shared range, local content and duty,
+revisions, viewers and admin-only audit reports. It runs last because it changes the seed data.
+
 ## Run it from scratch
 
 Ports: API 8010, web 3240. Paths are relative to the repo root.

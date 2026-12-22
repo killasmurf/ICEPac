@@ -19,6 +19,7 @@ class ImportJobResponse(BaseModel):
     task_count: int = 0
     resource_count: int = 0
     assignment_count: int = 0
+    summary: Optional[dict] = None
     error_message: Optional[str] = None
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None

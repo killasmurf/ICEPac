@@ -39,7 +39,7 @@ test('renders the header, stat cards and WBS tree from fixtures', async ({ page 
   await expect(header.getByText('$1.1M – $1.4M')).toBeVisible();
   await expect(header.getByText('Total PERT estimate')).toBeVisible();
   await expect(header.getByText('WBS items')).toBeVisible();
-  await expect(header.getByText('Risks', { exact: true })).toBeVisible();
+  await expect(header.getByText('Open risks', { exact: true })).toBeVisible();
 
   await expect(page.getByRole('tab', { name: 'WBS (9)' })).toHaveAttribute('aria-selected', 'true');
   await expect(item(page, /Site Preparation/)).toHaveAttribute('aria-level', '1');
@@ -197,12 +197,16 @@ test('editing the details sends a PUT and shows a toast', async ({ page }) => {
   await page.getByRole('button', { name: 'Edit details' }).click();
   const dialog = page.getByRole('dialog', { name: 'Edit project details' });
   await dialog.getByLabel('Project name').fill('Harbour Bridge Stage 2');
+  await dialog.getByLabel('Local content target %').fill('60');
+  await dialog.getByRole('switch', { name: 'Add duty to item totals' }).click();
   const request = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/v1/projects/1'));
   await dialog.getByRole('button', { name: 'Save' }).click();
   expect((await request).postDataJSON()).toEqual({
     project_name: 'Harbour Bridge Stage 2',
     project_manager: 'Jordan Lee',
     description: 'Structural refurbishment and repainting programme.',
+    local_content_target_pct: 60,
+    include_duty_in_totals: true,
   });
   await expect(page.getByText('Project updated.')).toBeVisible();
   await expect(dialog).toBeHidden();

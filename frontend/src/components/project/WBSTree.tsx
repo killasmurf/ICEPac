@@ -39,6 +39,7 @@ import {
   navigate as navigateRows,
 } from './wbsTreeLogic';
 import { pluralise } from '../../utils/number';
+import { NotInScheduleChip } from './NotInScheduleChip';
 
 export interface WBSTreeProps {
   projectId: number;
@@ -147,6 +148,7 @@ const TreeRow = React.memo(function TreeRow({
           <Typography variant="caption" color="text.secondary" className="tabular-nums">
             {percent}% complete
           </Typography>
+          {node.removed_from_schedule && <NotInScheduleChip />}
           {node.is_milestone && <Chip label="Milestone" size="small" variant="outlined" />}
           {node.is_critical && <Chip label="Critical" size="small" variant="outlined" color="error" />}
         </Box>

@@ -39,8 +39,9 @@ const AssignmentList: React.FC<AssignmentListProps> = ({
       worst: acc.worst + a.worst_estimate,
       pert: acc.pert + a.pert_estimate,
       variance: acc.variance + Math.pow(a.std_deviation, 2),
+      duty: acc.duty + a.duty_amount,
     }),
-    { best: 0, likely: 0, worst: 0, pert: 0, variance: 0 }
+    { best: 0, likely: 0, worst: 0, pert: 0, variance: 0, duty: 0 }
   );
   const combinedStdDev = Math.sqrt(totals.variance);
 
@@ -167,6 +168,7 @@ const AssignmentList: React.FC<AssignmentListProps> = ({
                 { label: 'Worst', value: money(totals.worst) },
                 { label: 'PERT', value: money(totals.pert), emphasis: true },
                 { label: 'Std Dev', value: money(combinedStdDev) },
+                ...(totals.duty > 0 ? [{ label: 'Duty (not in these totals)', value: money(totals.duty) }] : []),
               ]}
             />
           ) : undefined

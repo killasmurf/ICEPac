@@ -46,6 +46,8 @@ class ProjectService:
     def update(self, project_id: int, project_in: ProjectUpdate) -> Project:
         project = self.get_or_404(project_id)
         update_data = project_in.model_dump(exclude_unset=True)
+        if update_data.get("include_duty_in_totals", False) is None:
+            del update_data["include_duty_in_totals"]  # NOT NULL: leave unchanged
         return self.repository.update(project, update_data)
 
     def delete(self, project_id: int) -> bool:

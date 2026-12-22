@@ -25,6 +25,7 @@ import DataTable from '../common/DataTable';
 import { EmptyState } from '../common/EmptyState';
 import ErrorState from '../common/ErrorState';
 import { StatusChip } from '../common/StatusChip';
+import { ImportChanges } from './ImportChanges';
 import { TableSkeleton } from '../common/TableSkeleton';
 import { useToast } from '../feedback/ToastProvider';
 import { formatDateTime, formatNumber } from '../../utils/format';
@@ -43,6 +44,8 @@ import { pluralise } from '../../utils/number';
 interface ProjectUploadProps {
   projectId: number;
   onImportComplete?: () => void;
+  /** False for viewers: shows the history only. */
+  canImport?: boolean;
 }
 
 const POLL_INTERVAL_MS = 2000;
@@ -106,7 +109,7 @@ const HISTORY_COLUMNS: GridColDef<ImportJob>[] = [
 
 const tint = (color: string) => `color-mix(in srgb, ${color} 14%, transparent)`;
 
-const ProjectUpload: React.FC<ProjectUploadProps> = ({ projectId, onImportComplete }) => {
+const ProjectUpload: React.FC<ProjectUploadProps> = ({ projectId, onImportComplete, canImport = true }) => {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -197,67 +200,69 @@ const ProjectUpload: React.FC<ProjectUploadProps> = ({ projectId, onImportComple
 
   return (
     <Box sx={{ p: { xs: 2, sm: 3 }, display: 'flex', flexDirection: 'column', gap: 3 }}>
-      <Box
-        data-testid="upload-dropzone"
-        data-dragging={isDragging}
-        onDrop={handleDrop}
-        onDragOver={handleDragOver}
-        onDragLeave={() => setIsDragging(false)}
-        sx={[
-          {
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 1,
-            textAlign: 'center',
-            px: 3,
-            py: { xs: 4, sm: 6 },
-            border: 2,
-            borderStyle: 'dashed',
-            borderRadius: 1,
-            borderColor: 'divider',
-            bgcolor: 'action.hover',
-            opacity: busy ? 0.6 : 1,
-            transition: 'border-color 150ms, background-color 150ms',
-          },
-          // Gold is the secondary colour in light mode and the primary colour in dark mode.
-          isDragging && ((theme) => ({ borderColor: 'secondary.main', bgcolor: tint((theme.vars ?? theme).palette.secondary.main) })),
-          isDragging &&
-            ((theme) =>
-              theme.applyStyles('dark', {
-                borderColor: 'primary.main',
-                bgcolor: tint((theme.vars ?? theme).palette.primary.main),
-              })),
-        ]}
-      >
-        <Box aria-hidden sx={{ color: 'text.secondary', display: 'flex', '& svg': { fontSize: 48 } }}>
-          <CloudUploadOutlined />
+      {canImport && (
+        <Box
+          data-testid="upload-dropzone"
+          data-dragging={isDragging}
+          onDrop={handleDrop}
+          onDragOver={handleDragOver}
+          onDragLeave={() => setIsDragging(false)}
+          sx={[
+            {
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 1,
+              textAlign: 'center',
+              px: 3,
+              py: { xs: 4, sm: 6 },
+              border: 2,
+              borderStyle: 'dashed',
+              borderRadius: 1,
+              borderColor: 'divider',
+              bgcolor: 'action.hover',
+              opacity: busy ? 0.6 : 1,
+              transition: 'border-color 150ms, background-color 150ms',
+            },
+            // Gold is the secondary colour in light mode and the primary colour in dark mode.
+            isDragging && ((theme) => ({ borderColor: 'secondary.main', bgcolor: tint((theme.vars ?? theme).palette.secondary.main) })),
+            isDragging &&
+              ((theme) =>
+                theme.applyStyles('dark', {
+                  borderColor: 'primary.main',
+                  bgcolor: tint((theme.vars ?? theme).palette.primary.main),
+                })),
+          ]}
+        >
+          <Box aria-hidden sx={{ color: 'text.secondary', display: 'flex', '& svg': { fontSize: 48 } }}>
+            <CloudUploadOutlined />
+          </Box>
+          <Typography variant="h6" component="p">
+            {isDragging ? 'Drop the file to select it' : 'Drag and drop an MS Project file here'}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            or
+          </Typography>
+          <Button variant="outlined" onClick={() => inputRef.current?.click()} disabled={busy}>
+            Choose file
+          </Button>
+          <input
+            ref={inputRef}
+            type="file"
+            hidden
+            accept={ALLOWED_EXTENSIONS.join(',')}
+            aria-label="MS Project file"
+            data-testid="upload-input"
+            onChange={(e) => {
+              chooseFile(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+          <Typography variant="body2" color="text.secondary">
+            Accepted types: {accepted}. Maximum size: {formatFileSize(MAX_FILE_BYTES)}.
+          </Typography>
         </Box>
-        <Typography variant="h6" component="p">
-          {isDragging ? 'Drop the file to select it' : 'Drag and drop an MS Project file here'}
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          or
-        </Typography>
-        <Button variant="outlined" onClick={() => inputRef.current?.click()} disabled={busy}>
-          Choose file
-        </Button>
-        <input
-          ref={inputRef}
-          type="file"
-          hidden
-          accept={ALLOWED_EXTENSIONS.join(',')}
-          aria-label="MS Project file"
-          data-testid="upload-input"
-          onChange={(e) => {
-            chooseFile(e.target.files?.[0]);
-            e.target.value = '';
-          }}
-        />
-        <Typography variant="body2" color="text.secondary">
-          Accepted types: {accepted}. Maximum size: {formatFileSize(MAX_FILE_BYTES)}.
-        </Typography>
-      </Box>
+      )}
 
       {problem && (
         <Alert severity="error" role="alert">
@@ -323,9 +328,10 @@ const ProjectUpload: React.FC<ProjectUploadProps> = ({ projectId, onImportComple
       {currentJob?.status === 'completed' && (
         <Alert severity="success">
           Import completed: {pluralise(currentJob.task_count, 'task')}, {pluralise(currentJob.resource_count, 'resource')},{' '}
-          {pluralise(currentJob.assignment_count, 'assignment')} created.
+          {pluralise(currentJob.assignment_count, 'assignment')} read.
         </Alert>
       )}
+      {currentJob?.status === 'completed' && currentJob.summary && <ImportChanges summary={currentJob.summary} />}
       {currentJob?.status === 'failed' && (
         <Alert severity="error">Import failed: {currentJob.error_message || 'no error message was recorded.'}</Alert>
       )}

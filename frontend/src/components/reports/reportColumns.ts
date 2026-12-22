@@ -5,7 +5,7 @@
 import type { ReportColumn, ReportRow } from '../../api/reports';
 import { formatCurrency, formatDateTime, formatNumber } from '../../utils/format';
 
-export type ColumnKind = 'money' | 'number' | 'datetime' | 'text';
+export type ColumnKind = 'money' | 'number' | 'percent' | 'datetime' | 'text';
 
 const ID_KEY = /(^id$|_id$|code$)/;
 const COUNT_KEY = /(count|assignments|items)$/;
@@ -22,6 +22,7 @@ export function columnKind(column: ReportColumn, rows: ReportRow[], totals?: Rep
   if (values.length === 0) return 'text';
   if (values.every((v) => typeof v === 'number')) {
     if (ID_KEY.test(column.key)) return 'text';
+    if (column.key.endsWith('_pct')) return 'percent';
     if (COUNT_KEY.test(column.key)) return 'number';
     if (column.label.includes('$') || MONEY_KEY.test(column.key)) return 'money';
     return 'number';
@@ -35,8 +36,9 @@ export function formatCell(kind: ColumnKind, value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
   if (kind === 'money' && typeof value === 'number') return formatCurrency(value);
   if (kind === 'number' && typeof value === 'number') return formatNumber(value);
+  if (kind === 'percent' && typeof value === 'number') return `${value.toFixed(1)}%`;
   if (kind === 'datetime' && typeof value === 'string') return formatDateTime(value);
   return String(value);
 }
 
-export const isNumericKind = (kind: ColumnKind): boolean => kind === 'money' || kind === 'number';
+export const isNumericKind = (kind: ColumnKind): boolean => kind === 'money' || kind === 'number' || kind === 'percent';
