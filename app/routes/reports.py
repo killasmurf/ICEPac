@@ -8,7 +8,9 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import get_current_user
+from app.models.database.user import UserRole
 from app.models.schemas.report import (
+    AUDIT_REPORT_TYPES,
     REPORT_CATALOG,
     ExportFormat,
     ReportJobListResponse,
@@ -24,6 +26,19 @@ from app.services.report_exporters import ReportExporter
 router = APIRouter(prefix="/reports", tags=["reports"])
 
 
+def _is_admin(user) -> bool:
+    return user.role == UserRole.ADMIN
+
+
+def _check_access(report_type: ReportType, user) -> None:
+    """Audit reports follow the audit log's rule: admins only."""
+    if report_type in AUDIT_REPORT_TYPES and not _is_admin(user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only admins can open audit reports",
+        )
+
+
 # ════════════════════════════════════════════════════════════════
 # Report Catalog
 # ════════════════════════════════════════════════════════════════
@@ -31,8 +46,10 @@ router = APIRouter(prefix="/reports", tags=["reports"])
 
 @router.get("/catalog")
 async def get_report_catalog(current_user=Depends(get_current_user)):
-    """Get the full report catalog with categories and descriptions."""
-    return REPORT_CATALOG
+    """Get the report catalog; audit reports are listed for admins only."""
+    if _is_admin(current_user):
+        return REPORT_CATALOG
+    return {key: cat for key, cat in REPORT_CATALOG.items() if key != "audit"}
 
 
 @router.get("/types")
@@ -41,6 +58,7 @@ async def get_report_types(current_user=Depends(get_current_user)):
     return [
         {"value": rt.value, "label": rt.value.replace("_", " ").title()}
         for rt in ReportType
+        if rt not in AUDIT_REPORT_TYPES or _is_admin(current_user)
     ]
 
 
@@ -56,9 +74,8 @@ async def generate_report(
     current_user=Depends(get_current_user),
 ):
     """Generate a report and return JSON result (synchronous, for preview)."""
-    engine = ReportEngine(db)
-    result = engine.generate(request)
-    return result
+    _check_access(request.report_type, current_user)
+    return ReportEngine(db).generate(request)
 
 
 # ════════════════════════════════════════════════════════════════
@@ -73,6 +90,7 @@ async def export_report(
     current_user=Depends(get_current_user),
 ):
     """Generate and export a report as a downloadable file."""
+    _check_access(request.report_type, current_user)
     if request.export_format == ExportFormat.JSON:
         # For JSON, just return the result directly
         engine = ReportEngine(db)
@@ -163,6 +181,17 @@ async def cost_by_region(
     return ReportEngine(db).generate(request)
 
 
+@router.post("/local-content", response_model=ReportResult)
+async def local_content(
+    request: ReportRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """AII, import content and duty for the project."""
+    request.report_type = ReportType.LOCAL_CONTENT
+    return ReportEngine(db).generate(request)
+
+
 # ════════════════════════════════════════════════════════════════
 # BOE Reports
 # ════════════════════════════════════════════════════════════════
@@ -240,6 +269,7 @@ async def estimator_activity(
     current_user=Depends(get_current_user),
 ):
     request.report_type = ReportType.ESTIMATOR_ACTIVITY
+    _check_access(request.report_type, current_user)
     return ReportEngine(db).generate(request)
 
 
@@ -250,6 +280,7 @@ async def change_history(
     current_user=Depends(get_current_user),
 ):
     request.report_type = ReportType.CHANGE_HISTORY
+    _check_access(request.report_type, current_user)
     return ReportEngine(db).generate(request)
 
 
@@ -261,6 +292,7 @@ async def approver_activity(
 ):
     """Approval decisions and history."""
     request.report_type = ReportType.APPROVER_ACTIVITY
+    _check_access(request.report_type, current_user)
     return ReportEngine(db).generate(request)
 
 
@@ -305,6 +337,7 @@ async def create_report_job(
     current_user=Depends(get_current_user),
 ):
     """Queue an async report generation job (for large reports or file exports)."""
+    _check_access(request.report_type, current_user)
     repo = ReportRepository(db)
     job = repo.create_job(
         user_id=current_user.id,
@@ -346,6 +379,6 @@ async def get_report_job(
     """Get status of a report job."""
     repo = ReportRepository(db)
     job = repo.get_job(job_id)
-    if not job:
+    if not job or (job.user_id != current_user.id and not _is_admin(current_user)):
         raise HTTPException(status_code=404, detail=f"Report job {job_id} not found")
     return ReportJobResponse.from_orm(job)

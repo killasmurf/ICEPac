@@ -3,7 +3,7 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import Column, DateTime
+from sqlalchemy import JSON, Column, DateTime
 from sqlalchemy import Enum as SQLEnum
 from sqlalchemy import Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
@@ -54,6 +54,9 @@ class ImportJob(Base):
     task_count = Column(Integer, default=0)
     resource_count = Column(Integer, default=0)
     assignment_count = Column(Integer, default=0)
+
+    # What a re-import changed: counts plus the items that need a decision
+    summary = Column(JSON, nullable=True)
 
     # Error tracking
     error_message = Column(Text, nullable=True)

@@ -45,8 +45,9 @@ def seeded(db, admin):
         AuditLog(
             user_id=admin.id,
             action="UPDATE",
-            entity_type="resource_assignment",
+            entity_type="ResourceAssignment",
             entity_id=1,
+            new_values={"wbs_id": data["root_a"].id},
         )
     )
     db.commit()
@@ -131,6 +132,7 @@ ROUTE_FOR = {
     "cost_by_eoc": "cost-by-eoc",
     "cost_by_technique": "cost-by-technique",
     "cost_by_region": "cost-by-region",
+    "local_content": "local-content",
     "boe_summary": "boe-summary",
     "boe_detailed": "boe-detailed",
     "boe_by_wbs": "boe-by-wbs",
@@ -224,7 +226,11 @@ def test_risk_reports_use_real_risk_columns_and_both_scopes(client, admin, seede
     summary = _generate(client, admin, pid, "risk_summary").json()
     assert summary["rows"][0]["risk_count"] == 3
     assert summary["rows"][0]["total_exposure"] == 750.0
-    assert summary["totals"] == {"risk_count": 3, "total_exposure": 750.0}
+    assert summary["totals"] == {
+        "risk_count": 3,
+        "total_exposure": 750.0,
+        "closed_exposure": 0,
+    }
 
 
 def test_project_summary_counts_both_risk_scopes(client, admin, seeded):

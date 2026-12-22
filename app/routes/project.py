@@ -29,11 +29,16 @@ router = APIRouter(prefix="/projects")
 
 
 def _audit_snapshot(project) -> dict:
-    """Audit-safe view of the fields archive/restore change."""
+    """Audit-safe view of the fields a project change can affect."""
+    target = project.local_content_target_pct
     return {
         "project_name": project.project_name,
         "archived": bool(project.archived),
         "status": getattr(project.status, "value", project.status),
+        "project_manager": project.project_manager,
+        "description": project.description,
+        "include_duty_in_totals": bool(project.include_duty_in_totals),
+        "local_content_target_pct": float(target) if target is not None else None,
     }
 
 
@@ -101,12 +106,24 @@ async def create_project(
 async def update_project(
     project_id: int,
     project_in: ProjectUpdate,
+    request: Request,
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
     _=Depends(require_any_role("admin", "manager")),
 ):
     """Update a project."""
     service = ProjectService(db)
-    return service.update(project_id, project_in)
+    old_values = _audit_snapshot(service.get_or_404(project_id))
+    updated = service.update(project_id, project_in)
+    AuditService(db).log_update(
+        "Project",
+        project_id,
+        old_values,
+        _audit_snapshot(updated),
+        current_user.id,
+        request,
+    )
+    return updated
 
 
 @router.delete("/{project_id}", status_code=204)
@@ -169,6 +186,7 @@ async def import_project_file(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
+    _=Depends(require_any_role("admin", "manager", "user")),
 ):
     """Upload an MS Project file and start async import."""
     service = ImportService(db)

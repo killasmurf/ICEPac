@@ -12,6 +12,7 @@ from app.models.schemas.report import (
     ReportType,
 )
 from app.repositories.report_repository import ReportRepository
+from app.services.rollup_service import combine_std_dev, confidence_80
 
 # Column definitions per report type
 REPORT_COLUMNS = {
@@ -45,12 +46,14 @@ REPORT_COLUMNS = {
         {"key": "category", "label": "Category"},
         {"key": "probability", "label": "Probability"},
         {"key": "severity", "label": "Severity"},
+        {"key": "status", "label": "Status"},
         {"key": "exposure", "label": "Exposure ($)"},
+        {"key": "closed_exposure", "label": "Closed Exposure ($)"},
         {"key": "mitigation", "label": "Mitigation"},
     ],
     ReportType.CHANGE_HISTORY: [
         {"key": "timestamp", "label": "Date/Time"},
-        {"key": "user_id", "label": "User"},
+        {"key": "user", "label": "User"},
         {"key": "action", "label": "Action"},
         {"key": "entity_type", "label": "Entity"},
         {"key": "entity_id", "label": "ID"},
@@ -67,10 +70,25 @@ REPORT_COLUMNS = {
         {"key": "project_manager", "label": "Manager"},
         {"key": "wbs_count", "label": "WBS Items"},
         {"key": "assignment_count", "label": "Assignments"},
-        {"key": "risk_count", "label": "Risks"},
+        {"key": "risk_count", "label": "Open Risks"},
         {"key": "total_pert", "label": "Total PERT ($)"},
         {"key": "confidence_80_low", "label": "80% Low ($)"},
         {"key": "confidence_80_high", "label": "80% High ($)"},
+        {"key": "aii_pct", "label": "AII %"},
+        {"key": "import_content_pct", "label": "Import %"},
+        {"key": "total_duty", "label": "Duty ($)"},
+    ],
+    ReportType.LOCAL_CONTENT: [
+        {"key": "breakdown", "label": "Breakdown"},
+        {"key": "group_label", "label": "Item"},
+        {"key": "base_cost", "label": "Cost before Duty ($)"},
+        {"key": "aii_pct", "label": "AII %"},
+        {"key": "aii_amount", "label": "AII ($)"},
+        {"key": "import_content_pct", "label": "Import %"},
+        {"key": "import_content_amount", "label": "Import ($)"},
+        {"key": "unclassified_pct", "label": "Not Stated %"},
+        {"key": "unclassified_amount", "label": "Not Stated ($)"},
+        {"key": "total_duty", "label": "Duty ($)"},
     ],
 }
 
@@ -95,8 +113,9 @@ for rt, first_label in _COST_FIRST_COLUMN_LABEL.items():
 for rt in [ReportType.RISK_SUMMARY]:
     REPORT_COLUMNS[rt] = [
         {"key": "group_label", "label": "Category"},
-        {"key": "risk_count", "label": "Risks"},
+        {"key": "risk_count", "label": "Open Risks"},
         {"key": "total_exposure", "label": "Total Exposure ($)"},
+        {"key": "closed_exposure", "label": "Closed Exposure ($)"},
     ]
 
 for rt in [ReportType.ESTIMATOR_ACTIVITY, ReportType.APPROVER_ACTIVITY]:
@@ -116,6 +135,7 @@ NUMERIC_TOTAL_KEYS = {
     "total_exposure",
     "risk_count",
     "exposure",
+    "closed_exposure",
     "total_likely",
     "wbs_count",
     "best_estimate",
@@ -139,11 +159,18 @@ REPORT_HANDLERS = {
     ReportType.RISK_SUMMARY: "risk_summary",
     ReportType.RESOURCE_UTILIZATION: "resource_utilization",
     ReportType.PROJECT_SUMMARY: "project_summary",
+    ReportType.LOCAL_CONTENT: "local_content",
 }
 
 AUDIT_HANDLERS = {
-    ReportType.ESTIMATOR_ACTIVITY: ("UPDATE", "resource_assignment"),
-    ReportType.APPROVER_ACTIVITY: ("UPDATE", "wbs"),
+    ReportType.ESTIMATOR_ACTIVITY: (
+        ["CREATE", "UPDATE", "DELETE"],
+        ["ResourceAssignment", "Risk"],
+    ),
+    ReportType.APPROVER_ACTIVITY: (
+        ["SUBMIT", "APPROVE", "REJECT", "RESET", "REVISE"],
+        ["WBS"],
+    ),
     ReportType.CHANGE_HISTORY: (None, None),
 }
 
@@ -177,8 +204,8 @@ class ReportEngine:
 
         # Dispatch to appropriate handler
         if rt in AUDIT_HANDLERS:
-            action_filter, entity_filter = AUDIT_HANDLERS[rt]
-            rows = self.repo.audit_log_query(filters, action_filter, entity_filter)
+            actions, entities = AUDIT_HANDLERS[rt]
+            rows = self.repo.audit_log_query(filters, actions, entities)
         elif rt in REPORT_HANDLERS:
             handler = getattr(self.repo, REPORT_HANDLERS[rt])
             rows = handler(filters)
@@ -187,6 +214,9 @@ class ReportEngine:
 
         columns = REPORT_COLUMNS.get(rt, [{"key": "group_label", "label": "Item"}])
         rows, totals = self._totals_and_rounding(rows, columns)
+        if rt is ReportType.LOCAL_CONTENT:
+            project_figures = self.repo.local_content_totals(filters)
+            totals = {k: round(v, 2) for k, v in project_figures.items()}
 
         return ReportResult(
             report_type=rt.value,
@@ -212,8 +242,14 @@ class ReportEngine:
         totals: Dict[str, Any] = {
             col["key"]: 0 for col in columns if col["key"] in NUMERIC_TOTAL_KEYS
         }
-        for key in totals:
-            totals[key] = round(sum(r.get(key) or 0 for r in rows), 2)
+        raw = {key: sum(r.get(key) or 0 for r in rows) for key in totals}
+        if "std_dev" in raw:
+            # Independent groups: spreads combine by root sum of squares, so the
+            # totals row shows the same range as the project page.
+            raw["std_dev"] = combine_std_dev(r.get("std_dev") or 0 for r in rows)
+            low, high = confidence_80(raw["pert_total"], raw["std_dev"])
+            raw["confidence_80_low"], raw["confidence_80_high"] = low, high
+        totals = {key: round(value, 2) for key, value in raw.items()}
         rounded = [
             {k: round(v, 2) if isinstance(v, float) else v for k, v in r.items()}
             for r in rows

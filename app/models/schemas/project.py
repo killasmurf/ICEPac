@@ -10,6 +10,8 @@ class ProjectBase(BaseModel):
     project_name: str = Field(min_length=1, max_length=255)
     project_manager: Optional[str] = None
     description: Optional[str] = None
+    include_duty_in_totals: bool = False
+    local_content_target_pct: Optional[float] = Field(default=None, ge=0, le=100)
 
 
 class ProjectCreate(ProjectBase):
@@ -21,6 +23,8 @@ class ProjectUpdate(BaseModel):
     project_manager: Optional[str] = None
     description: Optional[str] = None
     archived: Optional[bool] = None
+    include_duty_in_totals: Optional[bool] = None
+    local_content_target_pct: Optional[float] = Field(default=None, ge=0, le=100)
 
 
 class ProjectResponse(ProjectBase):

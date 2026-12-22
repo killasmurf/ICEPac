@@ -14,12 +14,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.database.import_job import ImportJob, ImportStatus
-from app.models.database.project import Project, ProjectSourceFormat, ProjectStatus
-from app.models.database.wbs import WBS
+from app.models.database.project import ProjectSourceFormat, ProjectStatus
 from app.repositories.import_job_repository import ImportJobRepository
 from app.repositories.project_repository import ProjectRepository
 from app.repositories.wbs_repository import WBSRepository
-from app.services.mpp_parser import MPPParser, ParsedProject
+from app.services.mpp_parser import MPPParser
+from app.services.schedule_merge import ScheduleMerge
 from app.utils.validators import get_content_type, sanitize_filename, validate_file
 
 logger = logging.getLogger(__name__)
@@ -167,11 +167,9 @@ class ImportService:
             parsed = parser.parse(file_contents, job.filename)
             self._update_progress(job, ImportStatus.CREATING_RECORDS, 50)
 
-            # Clear existing WBS for re-import
-            self.wbs_repo.delete_by_project(job.project_id)
-
-            # Create WBS records (two-pass for parent linking)
-            self._create_wbs_records(job, project, parsed)
+            # Merge into the existing WBS: estimates survive a revised schedule
+            summary = ScheduleMerge(self.db, job.project_id).apply(parsed.tasks)
+            self._update_progress(job, ImportStatus.CREATING_RECORDS, 95)
 
             # Update project metadata
             self.project_repo.update(
@@ -196,6 +194,7 @@ class ImportService:
                 task_count=len(parsed.tasks),
                 resource_count=len(parsed.resources),
                 assignment_count=len(parsed.assignments),
+                summary=summary,
             )
 
             logger.info(
@@ -208,6 +207,7 @@ class ImportService:
 
         except Exception as e:
             logger.exception("Import failed: job=%d", job_id)
+            self.db.rollback()
             self._fail_job(job, str(e))
             self.project_repo.update(project, {"status": ProjectStatus.IMPORT_FAILED})
 
@@ -244,73 +244,6 @@ class ImportService:
         except Exception as e:
             logger.error("S3 download failed for %s: %s", s3_key, e)
             return None
-
-    def _create_wbs_records(
-        self, job: ImportJob, project: Project, parsed: ParsedProject
-    ) -> None:
-        """
-        Two-pass WBS creation:
-        1. Create all records (to get DB IDs)
-        2. Link parent_id using unique_id -> db_id mapping
-        """
-        if not parsed.tasks:
-            return
-
-        # Pass 1: Create all WBS items without parent links
-        unique_id_to_db_id = {}
-        total = len(parsed.tasks)
-
-        for i, task in enumerate(parsed.tasks):
-            wbs_data = {
-                "project_id": project.id,
-                "task_unique_id": task.unique_id,
-                "wbs_code": task.wbs_code,
-                "wbs_title": task.name,
-                "outline_level": task.outline_level,
-                "schedule_start": task.start,
-                "schedule_finish": task.finish,
-                "baseline_start": task.baseline_start,
-                "baseline_finish": task.baseline_finish,
-                "late_start": task.late_start,
-                "late_finish": task.late_finish,
-                "actual_start": task.actual_start,
-                "actual_finish": task.actual_finish,
-                "duration": task.duration,
-                "duration_units": task.duration_units,
-                "percent_complete": task.percent_complete,
-                "cost": task.cost,
-                "baseline_cost": task.baseline_cost,
-                "is_milestone": task.is_milestone,
-                "is_summary": task.is_summary,
-                "is_critical": task.is_critical,
-                "resource_names": task.resource_names,
-                "notes": task.notes,
-            }
-
-            db_item = WBS(**wbs_data)
-            self.db.add(db_item)
-            self.db.flush()  # Get the DB ID without committing
-            unique_id_to_db_id[task.unique_id] = db_item.id
-
-            # Update progress (55-90 range during record creation)
-            if i % 50 == 0:
-                progress = 55 + (35 * i / total)
-                self._update_progress(job, ImportStatus.CREATING_RECORDS, progress)
-
-        # Pass 2: Link parents
-        for task in parsed.tasks:
-            if (
-                task.parent_unique_id is not None
-                and task.parent_unique_id in unique_id_to_db_id
-            ):
-                db_id = unique_id_to_db_id[task.unique_id]
-                parent_db_id = unique_id_to_db_id[task.parent_unique_id]
-                db_item = self.db.get(WBS, db_id)
-                if db_item:
-                    db_item.parent_id = parent_db_id
-
-        self.db.commit()
-        self._update_progress(job, ImportStatus.CREATING_RECORDS, 95)
 
     def _update_progress(
         self,

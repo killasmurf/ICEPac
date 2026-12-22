@@ -58,6 +58,8 @@ class AssignmentService:
         # Validate resource exists
         self._validate_resource_code(data.resource_code)
 
+        self._validate_content(data.aii_pct, data.import_content_pct)
+
         # Create assignment
         assignment_data = data.model_dump()
         assignment_data["wbs_id"] = wbs_id
@@ -81,6 +83,11 @@ class AssignmentService:
         if "resource_code" in update_data and update_data["resource_code"]:
             self._validate_resource_code(update_data["resource_code"])
 
+        self._validate_content(
+            update_data.get("aii_pct", assignment.aii_pct),
+            update_data.get("import_content_pct", assignment.import_content_pct),
+        )
+
         return self.repository.update(assignment, update_data)
 
     def delete(self, assignment_id: int) -> bool:
@@ -94,6 +101,15 @@ class AssignmentService:
         self._validate_wbs_editable(assignment.wbs_id)
 
         return self.repository.delete(assignment_id)
+
+    @staticmethod
+    def _validate_content(aii_pct, import_content_pct) -> None:
+        """Australian and imported shares of one line cannot exceed 100%."""
+        if (aii_pct or 0) + (import_content_pct or 0) > 100:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="AII % and Import Content % cannot add up to more than 100",
+            )
 
     def _validate_wbs_editable(self, wbs_id: int) -> WBS:
         """Validate that a WBS item exists and is editable.

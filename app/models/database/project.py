@@ -5,7 +5,7 @@ from datetime import datetime
 
 from sqlalchemy import Boolean, Column, DateTime
 from sqlalchemy import Enum as SQLEnum
-from sqlalchemy import ForeignKey, Integer, String, Text
+from sqlalchemy import ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -73,6 +73,11 @@ class Project(Base):
     # Cached counts for quick display
     task_count = Column(Integer, default=0)
     resource_count = Column(Integer, default=0)
+
+    # Duty is always recorded; this adds it to every item and project total.
+    include_duty_in_totals = Column(Boolean, default=False, nullable=False)
+    # Local content (AII) the bid must reach, as a percentage of cost.
+    local_content_target_pct = Column(Numeric(5, 2), nullable=True)
 
     # Owner FK to users table
     owner_id = Column(Integer, ForeignKey("tblUsers.id"), nullable=True)

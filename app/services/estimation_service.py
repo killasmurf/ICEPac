@@ -1,6 +1,5 @@
 """Estimation service - core cost estimation engine."""
 
-import math
 from typing import List
 
 from fastapi import HTTPException, status
@@ -8,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.database.config_tables import CostType, Region
+from app.models.database.resource import Resource, Supplier
 from app.models.schemas.estimation import (
     CostBreakdownItem,
     ProjectEstimationSummary,
@@ -19,13 +19,11 @@ from app.repositories.project_repository import ProjectRepository
 from app.repositories.risk_repository import RiskRepository
 from app.repositories.wbs_repository import WBSRepository
 from app.services.risk_service import RiskService
+from app.services.rollup_service import Rollup, local_content_fields, rollup, rollup_by
 
 
 class EstimationService:
     """Service for computing project cost estimates."""
-
-    # Z-score for 80% confidence interval
-    Z_80 = 1.28
 
     def __init__(self, db: Session):
         self.db = db
@@ -52,31 +50,27 @@ class EstimationService:
                 detail="WBS item not found",
             )
 
-        # Get assignments and compute totals
-        assignments = self.assignment_repo.get_by_wbs(wbs_id)
-        total_pert = sum(a.pert_estimate for a in assignments)
-        variances = [a.std_deviation**2 for a in assignments]
-        total_std = math.sqrt(sum(variances)) if variances else 0.0
+        project = self.project_repo.get(wbs.project_id)
+        include_duty = bool(project and project.include_duty_in_totals)
+        total = rollup(self.assignment_repo.get_by_wbs(wbs_id), include_duty)
+        return self._wbs_summary(wbs, total, self.risk_repo.get_by_wbs(wbs_id))
 
-        # Compute confidence interval
-        ci_low, ci_high = self._compute_confidence_interval(total_pert, total_std)
-
-        # Get risks and compute exposure
-        risks = self.risk_repo.get_by_wbs(wbs_id)
-        total_exposure = sum(self.risk_service.compute_risk_exposure(r) for r in risks)
-
+    def _wbs_summary(self, wbs, total: Rollup, risks: list) -> WBSCostSummary:
+        exposure = self.risk_service.exposure_totals(risks)
         return WBSCostSummary(
             wbs_id=wbs.id,
             wbs_code=wbs.wbs_code,
             wbs_title=wbs.wbs_title,
-            assignment_count=len(assignments),
-            total_pert_estimate=total_pert,
-            total_std_deviation=total_std,
-            confidence_80_low=ci_low,
-            confidence_80_high=ci_high,
-            risk_count=len(risks),
-            total_risk_exposure=total_exposure,
-            risk_adjusted_estimate=total_pert + total_exposure,
+            assignment_count=total.count,
+            total_pert_estimate=total.pert,
+            total_std_deviation=total.std_dev,
+            confidence_80_low=total.low,
+            confidence_80_high=total.high,
+            total_duty=total.duty,
+            risk_count=exposure.open_count,
+            total_risk_exposure=exposure.open_exposure,
+            closed_risk_exposure=exposure.closed_exposure,
+            risk_adjusted_estimate=total.pert + exposure.open_exposure,
             approval_status=wbs.approval_status,
         )
 
@@ -109,201 +103,101 @@ class EstimationService:
         project_risks = self.risk_repo.get_by_project(project_id)
         risks = list(wbs_scoped_risks) + list(project_risks)
 
-        # Compute totals
-        total_pert = sum(a.pert_estimate for a in assignments)
-        variances = [a.std_deviation**2 for a in assignments]
-        total_std = math.sqrt(sum(variances)) if variances else 0.0
-        ci_low, ci_high = self._compute_confidence_interval(total_pert, total_std)
+        include_duty = bool(project.include_duty_in_totals)
+        total = rollup(assignments, include_duty)
+        exposure = self.risk_service.exposure_totals(risks)
 
-        # Compute total risk exposure
-        total_exposure = sum(self.risk_service.compute_risk_exposure(r) for r in risks)
-
-        # Compute breakdowns
-        by_cost_type = self._compute_cost_type_breakdown(assignments)
-        by_region = self._compute_region_breakdown(assignments)
-        by_resource = self._compute_resource_breakdown(assignments)
-        by_supplier = self._compute_supplier_breakdown(assignments)
-
-        # Compute WBS-level summaries
-        wbs_summaries = []
-        for wbs in wbs_items:
-            wbs_assignments = [a for a in assignments if a.wbs_id == wbs.id]
-            wbs_risks = [r for r in wbs_scoped_risks if r.wbs_id == wbs.id]
-
-            wbs_pert = sum(a.pert_estimate for a in wbs_assignments)
-            wbs_variances = [a.std_deviation**2 for a in wbs_assignments]
-            wbs_std = math.sqrt(sum(wbs_variances)) if wbs_variances else 0.0
-            wbs_ci_low, wbs_ci_high = self._compute_confidence_interval(
-                wbs_pert, wbs_std
+        by_wbs = rollup_by(assignments, lambda a: a.wbs_id, include_duty)
+        risks_by_wbs: dict = {}
+        for risk in wbs_scoped_risks:
+            risks_by_wbs.setdefault(risk.wbs_id, []).append(risk)
+        wbs_summaries = [
+            self._wbs_summary(
+                wbs, by_wbs.get(wbs.id, Rollup()), risks_by_wbs.get(wbs.id, [])
             )
-            wbs_exposure = sum(
-                self.risk_service.compute_risk_exposure(r) for r in wbs_risks
-            )
-
-            wbs_summaries.append(
-                WBSCostSummary(
-                    wbs_id=wbs.id,
-                    wbs_code=wbs.wbs_code,
-                    wbs_title=wbs.wbs_title,
-                    assignment_count=len(wbs_assignments),
-                    total_pert_estimate=wbs_pert,
-                    total_std_deviation=wbs_std,
-                    confidence_80_low=wbs_ci_low,
-                    confidence_80_high=wbs_ci_high,
-                    risk_count=len(wbs_risks),
-                    total_risk_exposure=wbs_exposure,
-                    risk_adjusted_estimate=wbs_pert + wbs_exposure,
-                    approval_status=wbs.approval_status,
-                )
-            )
+            for wbs in wbs_items
+        ]
 
         return ProjectEstimationSummary(
             project_id=project.id,
             project_name=project.project_name,
             total_wbs_items=len(wbs_items),
             total_assignments=len(assignments),
-            total_pert_estimate=total_pert,
-            total_std_deviation=total_std,
-            confidence_80_low=ci_low,
-            confidence_80_high=ci_high,
-            total_risks=len(risks),
-            total_risk_exposure=total_exposure,
-            risk_adjusted_estimate=total_pert + total_exposure,
-            by_cost_type=by_cost_type,
-            by_region=by_region,
-            by_resource=by_resource,
-            by_supplier=by_supplier,
+            total_pert_estimate=total.pert,
+            total_std_deviation=total.std_dev,
+            confidence_80_low=total.low,
+            confidence_80_high=total.high,
+            total_risks=exposure.open_count,
+            total_risk_exposure=exposure.open_exposure,
+            closed_risks=exposure.closed_count,
+            closed_risk_exposure=exposure.closed_exposure,
+            risk_adjusted_estimate=total.pert + exposure.open_exposure,
+            include_duty_in_totals=include_duty,
+            **local_content_fields(total, project.local_content_target_pct),
+            by_cost_type=self._breakdown(
+                assignments, "cost_type_code", CostType, include_duty
+            ),
+            by_region=self._breakdown(assignments, "region_code", Region, include_duty),
+            by_resource=self._breakdown(
+                assignments,
+                "resource_code",
+                Resource,
+                include_duty,
+                code_column=Resource.resource_code,
+            ),
+            by_supplier=self._supplier_breakdown(assignments, include_duty),
             wbs_summaries=wbs_summaries,
         )
 
-    def _compute_confidence_interval(
-        self, pert_total: float, std_dev: float
-    ) -> tuple[float, float]:
-        """Compute 80% confidence interval.
+    def _grouped(self, assignments: list, field: str, include_duty: bool) -> list:
+        """(code, rollup) pairs, biggest first; a blank code is UNASSIGNED."""
+        groups = rollup_by(
+            assignments, lambda a: getattr(a, field) or "UNASSIGNED", include_duty
+        )
+        return sorted(groups.items(), key=lambda kv: kv[1].pert, reverse=True)
 
-        Using Central Limit Theorem:
-        - Low = PERT - z * std_dev
-        - High = PERT + z * std_dev
-
-        Where z = 1.28 for 80% confidence.
-        """
-        margin = self.Z_80 * std_dev
-        return (pert_total - margin, pert_total + margin)
-
-    def _compute_cost_type_breakdown(
-        self, assignments: list
+    def _breakdown(
+        self,
+        assignments: list,
+        field: str,
+        model,
+        include_duty: bool = False,
+        code_column=None,
     ) -> List[CostBreakdownItem]:
-        """Group assignments by cost type and sum PERT."""
-        groups = {}
-        for a in assignments:
-            code = a.cost_type_code or "UNASSIGNED"
-            if code not in groups:
-                groups[code] = {"code": code, "total_pert": 0.0, "count": 0}
-            groups[code]["total_pert"] += a.pert_estimate
-            groups[code]["count"] += 1
-
-        # Lookup descriptions
+        """PERT per code, with descriptions looked up from ``model``."""
+        column = code_column if code_column is not None else model.code
         result = []
-        for code, data in groups.items():
+        for code, group in self._grouped(assignments, field, include_duty):
+            description = "Unassigned"
             if code != "UNASSIGNED":
-                stmt = select(CostType).where(CostType.code == code)
-                ct = self.db.scalars(stmt).first()
-                desc = ct.description if ct else code
-            else:
-                desc = "Unassigned"
+                item = self.db.scalars(select(model).where(column == code)).first()
+                description = item.description if item else code
             result.append(
                 CostBreakdownItem(
                     code=code,
-                    description=desc,
-                    total_pert=data["total_pert"],
-                    assignment_count=data["count"],
+                    description=description,
+                    total_pert=group.pert,
+                    assignment_count=group.count,
                 )
             )
-        return sorted(result, key=lambda x: x.total_pert, reverse=True)
+        return result
 
-    def _compute_region_breakdown(self, assignments: list) -> List[CostBreakdownItem]:
-        """Group assignments by region and sum PERT."""
-        groups = {}
-        for a in assignments:
-            code = a.region_code or "UNASSIGNED"
-            if code not in groups:
-                groups[code] = {"code": code, "total_pert": 0.0, "count": 0}
-            groups[code]["total_pert"] += a.pert_estimate
-            groups[code]["count"] += 1
-
-        result = []
-        for code, data in groups.items():
-            if code != "UNASSIGNED":
-                stmt = select(Region).where(Region.code == code)
-                r = self.db.scalars(stmt).first()
-                desc = r.description if r else code
-            else:
-                desc = "Unassigned"
-            result.append(
-                CostBreakdownItem(
-                    code=code,
-                    description=desc,
-                    total_pert=data["total_pert"],
-                    assignment_count=data["count"],
-                )
-            )
-        return sorted(result, key=lambda x: x.total_pert, reverse=True)
-
-    def _compute_resource_breakdown(self, assignments: list) -> List[CostBreakdownItem]:
-        """Group assignments by resource and sum PERT."""
-        groups = {}
-        for a in assignments:
-            code = a.resource_code
-            if code not in groups:
-                groups[code] = {"code": code, "total_pert": 0.0, "count": 0}
-            groups[code]["total_pert"] += a.pert_estimate
-            groups[code]["count"] += 1
-
-        result = []
-        from app.models.database.resource import Resource
-
-        for code, data in groups.items():
-            stmt = select(Resource).where(Resource.resource_code == code)
-            r = self.db.scalars(stmt).first()
-            desc = r.description if r else code
-            result.append(
-                CostBreakdownItem(
-                    code=code,
-                    description=desc,
-                    total_pert=data["total_pert"],
-                    assignment_count=data["count"],
-                )
-            )
-        return sorted(result, key=lambda x: x.total_pert, reverse=True)
-
-    def _compute_supplier_breakdown(
-        self, assignments: list
+    def _supplier_breakdown(
+        self, assignments: list, include_duty: bool = False
     ) -> List[SupplierBreakdownItem]:
-        """Group assignments by supplier and sum PERT."""
-        groups = {}
-        for a in assignments:
-            code = a.supplier_code or "UNASSIGNED"
-            if code not in groups:
-                groups[code] = {"code": code, "total_pert": 0.0, "count": 0}
-            groups[code]["total_pert"] += a.pert_estimate
-            groups[code]["count"] += 1
-
         result = []
-        from app.models.database.resource import Supplier
-
-        for code, data in groups.items():
+        for code, group in self._grouped(assignments, "supplier_code", include_duty):
+            name = "Unassigned"
             if code != "UNASSIGNED":
                 stmt = select(Supplier).where(Supplier.supplier_code == code)
-                s = self.db.scalars(stmt).first()
-                name = s.name if s else code
-            else:
-                name = "Unassigned"
+                supplier = self.db.scalars(stmt).first()
+                name = supplier.name if supplier else code
             result.append(
                 SupplierBreakdownItem(
                     code=code,
                     name=name,
-                    total_pert=data["total_pert"],
-                    assignment_count=data["count"],
+                    total_pert=group.pert,
+                    assignment_count=group.count,
                 )
             )
-        return sorted(result, key=lambda x: x.total_pert, reverse=True)
+        return result

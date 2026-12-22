@@ -1,6 +1,7 @@
 """Risk service."""
 
-from typing import List, Optional
+from dataclasses import dataclass
+from typing import Iterable, List, Optional
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -17,6 +18,17 @@ from app.models.schemas.risk import (
 )
 from app.repositories.risk_repository import RiskRepository
 from app.repositories.wbs_repository import WBSRepository
+from app.services.rollup_service import is_open_risk
+
+
+@dataclass
+class ExposureTotals:
+    """Risk counts and exposure, split into open and closed."""
+
+    open_count: int = 0
+    open_exposure: float = 0.0
+    closed_count: int = 0
+    closed_exposure: float = 0.0
 
 
 class RiskService:
@@ -151,6 +163,19 @@ class RiskService:
             )
         return self.repository.delete(risk_id)
 
+    def exposure_totals(self, risks: Iterable[Risk]) -> ExposureTotals:
+        """Exposure of open and closed risks, kept apart."""
+        totals = ExposureTotals()
+        for risk in risks:
+            exposure = self.compute_risk_exposure(risk)
+            if is_open_risk(risk.status):
+                totals.open_count += 1
+                totals.open_exposure += exposure
+            else:
+                totals.closed_count += 1
+                totals.closed_exposure += exposure
+        return totals
+
     def compute_risk_exposure(self, risk: Risk) -> float:
         """Compute risk exposure: risk_cost * probability_weight * severity_weight.
 
@@ -196,9 +221,8 @@ class RiskService:
         ]
 
     def get_total_exposure_by_wbs(self, wbs_id: int) -> float:
-        """Get total risk exposure for a WBS item."""
-        risks = self.get_by_wbs(wbs_id)
-        return sum(self.compute_risk_exposure(r) for r in risks)
+        """Get total exposure of a WBS item's open risks."""
+        return self.exposure_totals(self.get_by_wbs(wbs_id)).open_exposure
 
     def _validate_wbs_editable(self, wbs_id: int) -> WBS:
         """Validate that a WBS item exists and is editable.

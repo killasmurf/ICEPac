@@ -92,7 +92,7 @@ def sample_result(sample_cost_rows):
 class TestReportSchemas:
 
     def test_report_types_enum(self):
-        assert len(ReportType) == 16
+        assert len(ReportType) == 17
         assert ReportType.COST_BY_WBS.value == "cost_by_wbs"
         assert ReportType.BOE_SUMMARY.value == "boe_summary"
         assert ReportType.RISK_ASSESSMENT.value == "risk_assessment"
@@ -112,7 +112,7 @@ class TestReportSchemas:
                 assert "label" in r
                 assert "description" in r
                 all_types.add(r["type"])
-        assert len(all_types) == 16
+        assert len(all_types) == 17
 
     def test_filter_defaults(self):
         f = ReportFilter(project_id=1)

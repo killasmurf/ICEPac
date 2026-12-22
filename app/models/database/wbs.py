@@ -79,6 +79,12 @@ class WBS(Base):
     # Approval workflow (Phase 4)
     # Valid values: draft, submitted, approved, rejected
     approval_status = Column(String(20), default="draft", nullable=False)
+    submitted_by = Column(String(255), nullable=True)
+    self_approved = Column(Boolean, default=False, nullable=False)
+
+    # Set when a re-imported schedule no longer has this task but it holds an
+    # estimate, so it is kept for someone to decide about.
+    removed_from_schedule = Column(Boolean, default=False, nullable=False)
 
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(
@@ -97,6 +103,7 @@ class WBS(Base):
     risks = relationship(
         "Risk", back_populates="wbs_item", cascade="all, delete-orphan"
     )
+    revisions = relationship("EstimateRevision", cascade="all, delete-orphan")
 
     def __repr__(self):
         return f"<WBS(id={self.id}, code='{self.wbs_code}', title='{self.wbs_title}')>"

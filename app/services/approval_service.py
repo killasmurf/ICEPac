@@ -1,15 +1,22 @@
 """Approval workflow service."""
 
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.database.audit_log import AuditLog
+from app.models.database.estimate_revision import EstimateRevision
+from app.models.database.project import Project
 from app.models.database.wbs import WBS
 from app.repositories.assignment_repository import AssignmentRepository
+from app.repositories.risk_repository import RiskRepository
 from app.repositories.wbs_repository import WBSRepository
+from app.services.audit_service import serialize_for_audit
+from app.services.rollup_service import rollup
 
 
 class ApprovalService:
@@ -20,6 +27,7 @@ class ApprovalService:
     - submitted -> approved (via approve)
     - submitted -> rejected (via reject)
     - rejected -> draft (via reset_to_draft)
+    - approved -> draft (via start_revision; the approved copy is kept)
     """
 
     # Valid state transitions
@@ -27,7 +35,7 @@ class ApprovalService:
         "draft": ["submitted"],
         "submitted": ["approved", "rejected"],
         "rejected": ["draft"],
-        "approved": [],  # Cannot change once approved
+        "approved": ["draft"],  # only through start_revision
     }
 
     def __init__(self, db: Session):
@@ -67,6 +75,8 @@ class ApprovalService:
 
         # Update status
         wbs.approval_status = "submitted"
+        wbs.submitted_by = username
+        wbs.self_approved = False
         self.db.commit()
         self.db.refresh(wbs)
 
@@ -89,12 +99,20 @@ class ApprovalService:
         Sets approver, approver_date, and increments estimate_revision.
         """
         wbs = self._validate_transition(wbs_id, "approved")
+        self_approved = wbs.submitted_by == username
+        if self_approved and not settings.ALLOW_SELF_APPROVAL:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You submitted this estimate, so someone else must approve it",
+            )
 
         # Update status and approval fields
         wbs.approval_status = "approved"
         wbs.approver = username
         wbs.approver_date = datetime.utcnow()
         wbs.estimate_revision = (wbs.estimate_revision or 0) + 1
+        wbs.self_approved = self_approved
+        self._keep_revision(wbs)
         self.db.commit()
         self.db.refresh(wbs)
 
@@ -144,6 +162,11 @@ class ApprovalService:
         Transition: rejected -> draft
         """
         wbs = self._validate_transition(wbs_id, "draft")
+        if wbs.approval_status == "approved":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An approved estimate is changed by starting a new revision",
+            )
 
         # Update status
         wbs.approval_status = "draft"
@@ -160,6 +183,70 @@ class ApprovalService:
         )
 
         return wbs
+
+    def start_revision(self, wbs_id: int, user_id: int, username: str) -> WBS:
+        """Reopen an approved WBS item for editing.
+
+        Transition: approved -> draft. The approved figures stay in
+        ``tblEstimateRevisions``; the next approval becomes the next revision.
+        """
+        wbs = self.get_approval_status(wbs_id)
+        if wbs.approval_status != "approved":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Only an approved estimate can be revised",
+            )
+        # Items approved before revisions were kept have no copy yet.
+        self._keep_revision(wbs)
+        wbs.approval_status = "draft"
+        wbs.submitted_by = None
+        wbs.self_approved = False
+        self.db.commit()
+        self.db.refresh(wbs)
+        self._log_audit(
+            user_id=user_id,
+            username=username,
+            action="REVISE",
+            wbs=wbs,
+            comment=None,
+        )
+        return wbs
+
+    def list_revisions(self, wbs_id: int) -> List[EstimateRevision]:
+        """Approved revisions, newest first."""
+        stmt = (
+            select(EstimateRevision)
+            .where(EstimateRevision.wbs_id == wbs_id)
+            .order_by(EstimateRevision.revision.desc())
+        )
+        return list(self.db.scalars(stmt).all())
+
+    def _keep_revision(self, wbs: WBS) -> None:
+        """Copy the item's current figures, once per revision. Does not commit."""
+        revision = wbs.estimate_revision or 1
+        kept = select(EstimateRevision.id).where(
+            EstimateRevision.wbs_id == wbs.id, EstimateRevision.revision == revision
+        )
+        if self.db.scalars(kept).first() is not None:
+            return
+        assignments = self.assignment_repo.get_by_wbs(wbs.id)
+        project = self.db.get(Project, wbs.project_id)
+        include_duty = bool(project and project.include_duty_in_totals)
+        self.db.add(
+            EstimateRevision(
+                wbs_id=wbs.id,
+                revision=revision,
+                approver=wbs.approver,
+                approved_at=wbs.approver_date,
+                self_approved=bool(wbs.self_approved),
+                total_pert=round(rollup(assignments, include_duty).pert, 2),
+                assignments=[serialize_for_audit(a) for a in assignments],
+                risks=[
+                    serialize_for_audit(r)
+                    for r in RiskRepository(self.db).get_by_wbs(wbs.id)
+                ],
+            )
+        )
 
     def _validate_transition(self, wbs_id: int, target_status: str) -> WBS:
         """Validate that a state transition is allowed.
