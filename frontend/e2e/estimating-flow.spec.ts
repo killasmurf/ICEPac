@@ -12,6 +12,12 @@ const open = async (page: Page, path: string, role: Role = 'admin', extra = {}) 
 const noOverflow = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 const accessible = async (page: Page) => {
+  // Something half faded in measures as low contrast, so let transitions finish first. Endless ones (spinners) are left out.
+  await page.evaluate(() =>
+    Promise.allSettled(
+      document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished),
+    ),
+  );
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations.filter((v) => ['serious', 'critical'].includes(v.impact ?? '')).map((v) => `${v.id}: ${v.nodes[0]?.html}`)).toEqual([]);
 };
