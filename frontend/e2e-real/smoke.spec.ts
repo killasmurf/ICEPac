@@ -434,7 +434,7 @@ test('add a project-level risk; the Risks card count increases by one', async ({
   const id = await projectId(page, projectOf('harbour').name);
   const beforeCount = (await projectEstimation(page, id)).total_risks as number;
   await openProject(page, id);
-  await expect(stat(band(page), 'Risks')).toHaveText(String(beforeCount));
+  await expect(stat(band(page), 'Open risks')).toHaveText(String(beforeCount));
   await page.getByRole('tab', { name: 'Risks' }).click();
   await page.getByRole('button', { name: 'Add Project Risk' }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Add Project Risk' });
@@ -446,7 +446,7 @@ test('add a project-level risk; the Risks card count increases by one', async ({
   await shot(page, '12a-project-risk-form');
   await dialog.getByRole('button', { name: 'Create Risk' }).click();
   await expect(page.getByText('Smoke test risk: contractor insolvency')).toBeVisible();
-  await expect(stat(band(page), 'Risks')).toHaveText(String(beforeCount + 1));
+  await expect(stat(band(page), 'Open risks')).toHaveText(String(beforeCount + 1));
   await shot(page, '12-project-risks-tab');
 });
 
@@ -459,7 +459,7 @@ test('project Risks tab lists the seeded project-level risks and the header card
   // Since F-04 the header card counts WBS-level plus project-level risks, so it must agree with the API total
   // (other tests in this run add risks, so compare with the live count rather than the seed).
   const est = await (await page.request.get(`${API}/projects/${id}/estimation`, { headers: { Authorization: `Bearer ${await apiToken(page)}` } })).json();
-  await expect(stat(band(page), 'Risks')).toHaveText(String(est.total_risks));
+  await expect(stat(band(page), 'Open risks')).toHaveText(String(est.total_risks));
   await page.waitForTimeout(500);
   await shot(page, '12b-project-risks-seeded');
 });
@@ -472,7 +472,7 @@ test('project header Risks card counts WBS-level plus project-level risks (match
   const portfolio = await (await page.request.get(`${API}/dashboard/portfolio`, { headers: { Authorization: `Bearer ${token}` } })).json();
   const portfolioCount = portfolio.projects.find((p: { project_id: number }) => p.project_id === id).risk_count;
   await openProject(page, id);
-  await expect(stat(band(page), 'Risks')).toHaveText(String(portfolioCount));
+  await expect(stat(band(page), 'Open risks')).toHaveText(String(portfolioCount));
 });
 
 // Findings F-05 and F-02: the WBS-scoped risk form posts no `title` (422), and with a title the server 500s.

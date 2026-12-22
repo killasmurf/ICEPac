@@ -59,7 +59,7 @@ test('the four headline figures match the fixture', async ({ page }) => {
   await expect(card(page, 'Total estimate')).toContainText('$123.5K');
   await expect(card(page, 'WBS awaiting approval')).toContainText('3');
   // "Risks" is also a column in the hidden portfolio table, so pin the stat card by its hint.
-  const risks = card(page, 'Risks').filter({ hasText: 'across 4 projects' });
+  const risks = card(page, 'Open risks').filter({ hasText: 'across 4 projects' });
   await expect(risks).toContainText('9');
   // The animated digits are hidden from assistive tech; the final value is the accessible text.
   await expect(card(page, 'Total estimate').locator('[aria-hidden="true"]', { hasText: '$123.5K' })).toHaveCount(1);

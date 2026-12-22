@@ -53,9 +53,12 @@ class EstimationService:
         project = self.project_repo.get(wbs.project_id)
         include_duty = bool(project and project.include_duty_in_totals)
         total = rollup(self.assignment_repo.get_by_wbs(wbs_id), include_duty)
-        return self._wbs_summary(wbs, total, self.risk_repo.get_by_wbs(wbs_id))
+        risks = self.risk_repo.get_by_wbs(wbs_id)
+        return self._wbs_summary(wbs, total, risks, include_duty)
 
-    def _wbs_summary(self, wbs, total: Rollup, risks: list) -> WBSCostSummary:
+    def _wbs_summary(
+        self, wbs, total: Rollup, risks: list, include_duty: bool
+    ) -> WBSCostSummary:
         exposure = self.risk_service.exposure_totals(risks)
         return WBSCostSummary(
             wbs_id=wbs.id,
@@ -67,6 +70,7 @@ class EstimationService:
             confidence_80_low=total.low,
             confidence_80_high=total.high,
             total_duty=total.duty,
+            include_duty_in_totals=include_duty,
             risk_count=exposure.open_count,
             total_risk_exposure=exposure.open_exposure,
             closed_risk_exposure=exposure.closed_exposure,
@@ -113,7 +117,10 @@ class EstimationService:
             risks_by_wbs.setdefault(risk.wbs_id, []).append(risk)
         wbs_summaries = [
             self._wbs_summary(
-                wbs, by_wbs.get(wbs.id, Rollup()), risks_by_wbs.get(wbs.id, [])
+                wbs,
+                by_wbs.get(wbs.id, Rollup()),
+                risks_by_wbs.get(wbs.id, []),
+                include_duty,
             )
             for wbs in wbs_items
         ]

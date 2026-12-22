@@ -72,7 +72,7 @@ REPORT_CATALOG = {
             {
                 "type": "local_content",
                 "label": "Local Content",
-                "description": "AII, import content and duty for the project",
+                "description": "Australian and imported content, and duty",
             },
         ],
     },

@@ -17,6 +17,7 @@ export const makeAssignment = (over: Partial<Assignment> = {}): Assignment => ({
   aii_pct: 0,
   pert_estimate: 216.67,
   std_deviation: 50,
+  duty_amount: 0,
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z',
   ...over,

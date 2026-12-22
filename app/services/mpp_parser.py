@@ -6,9 +6,11 @@ duration, flags, resources, and assignments into pure dataclasses
 (no database coupling).
 """
 
+import importlib.util
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import List, Optional
 
 import jpype
@@ -105,6 +107,21 @@ class ParsedProject:
 # ============================================================
 
 
+def mpxj_classpath() -> List[str]:
+    """JARs that MPXJ needs to run.
+
+    The ``mpxj`` Python package carries MPXJ and its libraries (Apache POI for
+    .mpp, JAXB for .xml). The single JAR at ``MPXJ_JAR_PATH`` has neither, so it
+    can only read .mpx; it is the fallback when the package is not installed.
+    """
+    spec = importlib.util.find_spec("mpxj")
+    if spec and spec.origin:
+        jars = sorted((Path(spec.origin).parent / "lib").glob("*.jar"))
+        if jars:
+            return [str(jar) for jar in jars]
+    return [settings.MPXJ_JAR_PATH]
+
+
 class MPPParser:
     """
     Enhanced MS Project parser.
@@ -121,9 +138,9 @@ class MPPParser:
     def _ensure_jvm():
         """Start JVM with MPXJ JAR if not already running."""
         if not jpype.isJVMStarted():
-            jar_path = settings.MPXJ_JAR_PATH
-            logger.info("Starting JVM with MPXJ JAR: %s", jar_path)
-            jpype.startJVM(classpath=[jar_path])
+            classpath = mpxj_classpath()
+            logger.info("Starting JVM with %d MPXJ JARs", len(classpath))
+            jpype.startJVM(classpath=classpath)
 
     def parse(self, file_contents: bytes, filename: str) -> ParsedProject:
         """

@@ -39,7 +39,7 @@ test('renders the header, stat cards and WBS tree from fixtures', async ({ page 
   await expect(header.getByText('$1.1M – $1.4M')).toBeVisible();
   await expect(header.getByText('Total PERT estimate')).toBeVisible();
   await expect(header.getByText('WBS items')).toBeVisible();
-  await expect(header.getByText('Risks', { exact: true })).toBeVisible();
+  await expect(header.getByText('Open risks', { exact: true })).toBeVisible();
 
   await expect(page.getByRole('tab', { name: 'WBS (9)' })).toHaveAttribute('aria-selected', 'true');
   await expect(item(page, /Site Preparation/)).toHaveAttribute('aria-level', '1');

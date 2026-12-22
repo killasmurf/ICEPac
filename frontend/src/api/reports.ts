@@ -11,7 +11,7 @@ export type ReportType =
   | 'boe_summary' | 'boe_detailed' | 'boe_by_wbs'
   | 'risk_assessment' | 'risk_summary'
   | 'estimator_activity' | 'approver_activity' | 'change_history'
-  | 'resource_utilization' | 'project_summary';
+  | 'resource_utilization' | 'project_summary' | 'local_content';
 
 export type ExportFormat = 'json' | 'pdf' | 'xlsx' | 'docx' | 'csv';
 

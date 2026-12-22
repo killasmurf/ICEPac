@@ -4,11 +4,13 @@ import jpype
 import jpype.imports
 from jpype.types import *  # noqa: F401, F403
 
+from app.services.mpp_parser import mpxj_classpath
+
 
 class MPPReader:
     def __init__(self):
         if not jpype.isJVMStarted():
-            jpype.startJVM(classpath=["mpxj-*.jar"])
+            jpype.startJVM(classpath=mpxj_classpath())
 
     def parse(self, file_contents: bytes, filename: str) -> Dict[str, Any]:
         """Parse Microsoft Project file and extract data"""

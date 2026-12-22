@@ -90,6 +90,7 @@ describe('decimal normalisers', () => {
     aii_pct: '0.00',
     pert_estimate: 15333.42,
     std_deviation: '1333.33',
+    duty_amount: 0,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
   };

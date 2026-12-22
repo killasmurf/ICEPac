@@ -20,6 +20,10 @@ export interface Project {
   task_count: number;
   resource_count: number;
   owner_id: number | null;
+  /** Duty is always recorded; true also adds it to item and project totals. */
+  include_duty_in_totals?: boolean;
+  /** Australian Industry Involvement the bid must reach, 0 to 100. */
+  local_content_target_pct?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -42,6 +46,8 @@ export interface ProjectUpdateInput {
   project_manager?: string | null;
   description?: string | null;
   archived?: boolean;
+  include_duty_in_totals?: boolean;
+  local_content_target_pct?: number | null;
 }
 
 // ============================================================
@@ -61,11 +67,24 @@ export interface ImportJob {
   task_count: number;
   resource_count: number;
   assignment_count: number;
+  /** What a re-import changed; absent on imports made before it was recorded. */
+  summary?: ImportSummary | null;
   error_message: string | null;
   started_at: string | null;
   completed_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface ImportSummary {
+  added: number;
+  updated: number;
+  removed: number;
+  /** Items no longer in the schedule that still hold an estimate. */
+  kept_not_in_schedule: number;
+  renamed: number;
+  kept_items: { id: number; wbs_code: string | null; wbs_title: string }[];
+  renamed_items: { wbs_code: string | null; from: string; to: string; has_estimate: boolean }[];
 }
 
 export interface ImportJobListResponse {
@@ -117,6 +136,7 @@ export interface WBSItem {
   approver_date: string | null;
   estimate_revision: number;
   approval_status: string;
+  removed_from_schedule?: boolean;
   created_at: string;
   updated_at: string;
 }

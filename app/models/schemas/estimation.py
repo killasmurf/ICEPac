@@ -24,6 +24,7 @@ class WBSCostSummary(BaseModel):
 
     # Duty on imported content; part of the totals only when the project says so
     total_duty: float = 0.0
+    include_duty_in_totals: bool = False
 
     # Risk aggregates: open risks only
     risk_count: int = 0

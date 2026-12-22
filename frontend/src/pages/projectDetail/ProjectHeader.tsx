@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
@@ -19,6 +21,9 @@ import StatusChip from '../../components/common/StatusChip';
 import { useToast } from '../../components/feedback/ToastProvider';
 import { formatCurrency, formatDate, formatDateTime, formatNumber } from '../../utils/format';
 import { pluralise } from '../../utils/number';
+import { useAuth } from '../../auth/AuthContext';
+import { parseAmount, validateOptionalPercent } from '../../components/estimation/estimationUtils';
+import { LocalContentStrip } from './LocalContentStrip';
 
 const figure = (text: string) => (
   <Box component="span" sx={{ fontSize: { xs: '1.25rem', sm: 'inherit' }, overflowWrap: 'anywhere' }}>
@@ -53,7 +58,10 @@ const EditProjectDialog: React.FC<EditDialogProps> = ({ project, open, onClose }
   const [name, setName] = useState(project.project_name);
   const [manager, setManager] = useState(project.project_manager ?? '');
   const [description, setDescription] = useState(project.description ?? '');
+  const [target, setTarget] = useState(project.local_content_target_pct == null ? '' : String(project.local_content_target_pct));
+  const [includeDuty, setIncludeDuty] = useState(project.include_duty_in_totals ?? false);
   const [touched, setTouched] = useState(false);
+  const targetError = validateOptionalPercent(target);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -61,6 +69,8 @@ const EditProjectDialog: React.FC<EditDialogProps> = ({ project, open, onClose }
         project_name: name.trim(),
         project_manager: manager,
         description,
+        local_content_target_pct: parseAmount(target),
+        include_duty_in_totals: includeDuty,
       }),
     onSuccess: async (updated) => {
       queryClient.setQueryData(projectQuery(project.id).queryKey, updated);
@@ -80,7 +90,7 @@ const EditProjectDialog: React.FC<EditDialogProps> = ({ project, open, onClose }
       loading={mutation.isPending}
       onSubmit={() => {
         setTouched(true);
-        if (name.trim()) mutation.mutate();
+        if (name.trim() && !targetError) mutation.mutate();
       }}
     >
       <TextField
@@ -101,6 +111,25 @@ const EditProjectDialog: React.FC<EditDialogProps> = ({ project, open, onClose }
         minRows={3}
         fullWidth
       />
+      <TextField
+        label="Local content target %"
+        type="number"
+        value={target}
+        onChange={(e) => setTarget(e.target.value)}
+        error={Boolean(targetError)}
+        helperText={targetError ?? 'Australian content this bid must reach. Leave blank if there is no target.'}
+        slotProps={{ htmlInput: { min: 0, max: 100, step: 0.1 } }}
+        fullWidth
+      />
+      <Box>
+        <FormControlLabel
+          control={<Switch checked={includeDuty} onChange={(e) => setIncludeDuty(e.target.checked)} />}
+          label="Add duty to item totals"
+        />
+        <Typography variant="body2" color="text.secondary">
+          Duty is always recorded and reported. Turning this on also adds it to every item, project and report total.
+        </Typography>
+      </Box>
     </FormDialog>
   );
 };
@@ -112,6 +141,8 @@ export interface ProjectHeaderProps {
 }
 
 const ProjectHeader: React.FC<ProjectHeaderProps> = ({ project, estimation, estimationLoading }) => {
+  const { role } = useAuth();
+  const canEdit = role === 'admin' || role === 'manager';
   const [editing, setEditing] = useState(false);
   const dash = '—';
   const range = estimation
@@ -129,9 +160,11 @@ const ProjectHeader: React.FC<ProjectHeaderProps> = ({ project, estimation, esti
           </Box>
         }
         actions={
-          <Button variant="outlined" startIcon={<EditOutlinedIcon />} onClick={() => setEditing(true)}>
-            Edit details
-          </Button>
+          canEdit ? (
+            <Button variant="outlined" startIcon={<EditOutlinedIcon />} onClick={() => setEditing(true)}>
+              Edit details
+            </Button>
+          ) : undefined
         }
       />
 
@@ -164,13 +197,15 @@ const ProjectHeader: React.FC<ProjectHeaderProps> = ({ project, estimation, esti
           hint={estimation ? pluralise(estimation.total_assignments, 'assignment') : undefined}
         />
         <StatCard
-          label="Risks"
+          label="Open risks"
           icon={<WarningAmberOutlinedIcon />}
           loading={estimationLoading}
           value={figure(estimation ? formatNumber(estimation.total_risks) : dash)}
           hint={estimation ? `Exposure ${formatCurrency(estimation.total_risk_exposure, { compact: true })}` : undefined}
         />
       </Box>
+
+      {estimation && <LocalContentStrip estimation={estimation} />}
 
       <Box
         sx={{

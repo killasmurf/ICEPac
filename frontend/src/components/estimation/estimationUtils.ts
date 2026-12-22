@@ -51,6 +51,11 @@ export function validatePercent(raw: string | number): string | undefined {
   return undefined;
 }
 
+/** Optional 0-100 percentage: blank means "not entered". */
+export function validateOptionalPercent(raw: string | number): string | undefined {
+  return typeof raw === 'string' && raw.trim() === '' ? undefined : validatePercent(raw);
+}
+
 /** Non-negative money field. */
 export function validateMoney(raw: string | number): string | undefined {
   const v = parseAmount(raw);

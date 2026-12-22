@@ -8,6 +8,7 @@ import Tabs from '@mui/material/Tabs';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { Link as RouterLink, useParams, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '../auth/AuthContext';
 import CardSkeleton from '../components/common/CardSkeleton';
 import ErrorState from '../components/common/ErrorState';
 import EstimationSummary from '../components/estimation/EstimationSummary';
@@ -36,6 +37,7 @@ const ProjectDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const projectId = Number(id);
   const queryClient = useQueryClient();
+  const { role } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const tab = parseTab(searchParams.get('tab'));
@@ -162,7 +164,7 @@ const ProjectDetail: React.FC = () => {
         )}
         {tab === 'imports' && (
           <Card>
-            <ProjectUpload projectId={projectId} onImportComplete={refreshAfterImport} />
+            <ProjectUpload projectId={projectId} onImportComplete={refreshAfterImport} canImport={role !== 'viewer'} />
           </Card>
         )}
       </Box>

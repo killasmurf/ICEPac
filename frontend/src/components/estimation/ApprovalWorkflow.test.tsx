@@ -5,12 +5,12 @@ import { renderWithProviders } from '../../test/renderWithProviders';
 import type { WBSApprovalResponse } from '../../api/estimation';
 import ApprovalWorkflow from './ApprovalWorkflow';
 
-const h = vi.hoisted(() => ({ role: 'admin' as string | null, processApproval: vi.fn() }));
+const h = vi.hoisted(() => ({ role: 'admin' as string | null, processApproval: vi.fn(), getEstimateRevisions: vi.fn() }));
 
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ role: h.role }) }));
 vi.mock('../../api/estimation', async () => {
   const actual = await vi.importActual<typeof import('../../api/estimation')>('../../api/estimation');
-  return { ...actual, processApproval: h.processApproval };
+  return { ...actual, processApproval: h.processApproval, getEstimateRevisions: h.getEstimateRevisions };
 });
 
 const status = (approval_status: string, extra: Partial<WBSApprovalResponse> = {}): WBSApprovalResponse => ({
@@ -33,9 +33,34 @@ const setup = (approval: WBSApprovalResponse, canApprove?: boolean) => {
 beforeEach(() => {
   h.role = 'admin';
   h.processApproval.mockReset();
+  h.getEstimateRevisions.mockReset().mockResolvedValue([]);
 });
 
 describe('ApprovalWorkflow', () => {
+  it('starts a new revision after confirmation and lists the approved ones', async () => {
+    h.getEstimateRevisions.mockResolvedValue([
+      { id: 1, wbs_id: 10, revision: 1, approver: 'mandy', approved_at: '2026-12-01T00:00:00', self_approved: true, total_pert: 216.67 },
+    ]);
+    h.processApproval.mockResolvedValue(status('draft', { estimate_revision: 1 }));
+    setup(status('approved', { estimate_revision: 1, approver: 'mandy', self_approved: true }));
+    const list = await screen.findByRole('region', { name: 'Approved revisions' });
+    expect(list).toHaveTextContent('Rev 1');
+    expect(list).toHaveTextContent('$216.67');
+    expect(screen.getByText('Self-approved')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Start new revision' }));
+    expect(h.processApproval).not.toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole('button', { name: 'Start revision' }));
+    expect(h.processApproval).toHaveBeenCalledWith(1, 10, { action: 'revise', comment: undefined });
+    expect(await screen.findByText('New revision started')).toBeInTheDocument();
+  });
+
+  it.each(['draft', 'submitted', 'rejected', 'approved'])('gives a viewer no actions on a %s item', (state) => {
+    h.role = 'viewer';
+    setup(status(state));
+    expect(screen.queryAllByRole('button')).toEqual([]);
+  });
+
   it('shows draft -> submitted -> approved steps and only a submit action for a draft', () => {
     setup(status('draft'));
     const stepper = screen.getByLabelText('Approval progress');

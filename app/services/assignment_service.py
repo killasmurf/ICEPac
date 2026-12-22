@@ -108,7 +108,7 @@ class AssignmentService:
         if (aii_pct or 0) + (import_content_pct or 0) > 100:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="AII % and Import Content % cannot add up to more than 100",
+                detail="Australian and import content cannot exceed 100%",
             )
 
     def _validate_wbs_editable(self, wbs_id: int) -> WBS:

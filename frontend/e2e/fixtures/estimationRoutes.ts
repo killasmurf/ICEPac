@@ -21,8 +21,8 @@ export const assignment = {
   id: 1, wbs_id: 11, resource_code: 'ENG', supplier_code: 'ACME', cost_type_code: null, region_code: null, bus_area_code: null,
   estimating_technique_code: null,
   // Pydantic serialises Decimal fields as strings; pert_estimate and std_deviation are plain floats.
-  best_estimate: '100.00', likely_estimate: '200.00', worst_estimate: '400.00', duty_pct: '0.00',
-  import_content_pct: '0.00', aii_pct: '0.00', pert_estimate: 216.67, std_deviation: 50, created_at: now, updated_at: now,
+  best_estimate: '100.00', likely_estimate: '200.00', worst_estimate: '400.00', duty_pct: null,
+  import_content_pct: null, aii_pct: null, pert_estimate: 216.67, std_deviation: 50, duty_amount: 0, created_at: now, updated_at: now,
 };
 
 export const wbsRisk = {
@@ -52,6 +52,7 @@ export const estimationRoutes: Record<string, unknown> = {
   'DELETE /projects/1/wbs/11/assignments/1': {},
   'GET /projects/1/wbs/11/risks': { items: [wbsRisk], total: 1 },
   'GET /projects/1/wbs/11/approval': { wbs_id: 11, approval_status: 'draft', approver: null, approver_date: null, estimate_revision: 0 },
+  'GET /projects/1/wbs/11/revisions': { items: [], total: 0 },
   'GET /projects/1/wbs/11/estimation': {
     wbs_id: 11, wbs_code: '1.1', wbs_title: 'Foundations', assignment_count: 1, total_pert_estimate: 216.67, total_std_deviation: 50,
     confidence_80_low: 152.67, confidence_80_high: 280.67, risk_count: 1, total_risk_exposure: 2500, risk_adjusted_estimate: 2716.67,
