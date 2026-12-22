@@ -16,6 +16,7 @@ import { ArchivedProjectBanner } from '../components/project/ArchivedProjectBann
 import ProjectUpload from '../components/project/ProjectUpload';
 import { ProjectRiskRegister } from '../components/project/ProjectRiskRegister';
 import ProjectHeader from './projectDetail/ProjectHeader';
+import SnapshotsTab from './projectDetail/SnapshotsTab';
 import WBSWorkspace from './projectDetail/WBSWorkspace';
 import { DEFAULT_TAB, PROJECT_TABS, ProjectTab, parseTab, parseWbsId, pertByWbsId } from './projectDetail/tabs';
 import { isNotFound, useProject, useProjectEstimation, useReferenceData } from './projectDetail/useProjectData';
@@ -24,6 +25,7 @@ const TAB_LABELS: Record<ProjectTab, string> = {
   wbs: 'WBS',
   summary: 'Summary',
   risks: 'Risks',
+  changes: 'Changes',
   imports: 'Imports',
 };
 
@@ -159,6 +161,13 @@ const ProjectDetail: React.FC = () => {
           <Card>
             <CardContent>
               <ProjectRiskRegister projectId={projectId} />
+            </CardContent>
+          </Card>
+        )}
+        {tab === 'changes' && (
+          <Card>
+            <CardContent>
+              <SnapshotsTab projectId={projectId} canEdit={role !== 'viewer'} />
             </CardContent>
           </Card>
         )}

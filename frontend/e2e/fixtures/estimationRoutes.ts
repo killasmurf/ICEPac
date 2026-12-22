@@ -22,7 +22,7 @@ export const assignment = {
   estimating_technique_code: null,
   // Pydantic serialises Decimal fields as strings; pert_estimate and std_deviation are plain floats.
   best_estimate: '100.00', likely_estimate: '200.00', worst_estimate: '400.00', duty_pct: null,
-  import_content_pct: null, aii_pct: null, pert_estimate: 216.67, std_deviation: 50, duty_amount: 0, created_at: now, updated_at: now,
+  import_content_pct: null, aii_pct: null, quantity: '2.00', unit: 'day', unit_rate: '100.00', pert_estimate: 216.67, std_deviation: 50, duty_amount: 0, created_at: now, updated_at: now,
 };
 
 export const wbsRisk = {
@@ -50,6 +50,12 @@ export const estimationRoutes: Record<string, unknown> = {
   'POST /projects/1/wbs/11/assignments': { ...assignment, id: 2 },
   'PUT /projects/1/wbs/11/assignments/1': assignment,
   'DELETE /projects/1/wbs/11/assignments/1': {},
+  'POST /projects/1/wbs/11/assignments/bulk': { items: [{ ...assignment, id: 3 }, { ...assignment, id: 4 }], total: 2 },
+  'POST /projects/1/wbs/11/assignments/copy': { items: [{ ...assignment, id: 5 }], total: 1 },
+  'POST /projects/1/wbs': { ...wbsNode, id: 12, wbs_code: '1.2', wbs_title: 'Drainage' },
+  'PUT /projects/1/wbs/11': wbsNode,
+  'POST /projects/1/wbs/11/reorder': wbsNode,
+  'DELETE /projects/1/wbs/11': {},
   'GET /projects/1/wbs/11/risks': { items: [wbsRisk], total: 1 },
   'GET /projects/1/wbs/11/approval': { wbs_id: 11, approval_status: 'draft', approver: null, approver_date: null, estimate_revision: 0 },
   'GET /projects/1/wbs/11/revisions': { items: [], total: 0 },

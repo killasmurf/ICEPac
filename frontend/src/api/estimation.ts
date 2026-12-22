@@ -17,6 +17,10 @@ export interface Assignment {
   best_estimate: number;
   likely_estimate: number;
   worst_estimate: number;
+  /** How the likely cost was built up, when it came from quantity x rate. */
+  quantity: number | null;
+  unit: string | null;
+  unit_rate: number | null;
   /** Duty rate on the imported part. null means "not entered", which is not 0. */
   duty_pct: number | null;
   import_content_pct: number | null;
@@ -40,6 +44,9 @@ export interface AssignmentCreate {
   best_estimate?: number;
   likely_estimate?: number;
   worst_estimate?: number;
+  quantity?: number | null;
+  unit?: string | null;
+  unit_rate?: number | null;
   duty_pct?: number | null;
   import_content_pct?: number | null;
   aii_pct?: number | null;
@@ -55,6 +62,9 @@ export interface AssignmentUpdate {
   best_estimate?: number;
   likely_estimate?: number;
   worst_estimate?: number;
+  quantity?: number | null;
+  unit?: string | null;
+  unit_rate?: number | null;
   duty_pct?: number | null;
   import_content_pct?: number | null;
   aii_pct?: number | null;
@@ -132,6 +142,8 @@ export interface WBSCostSummary {
   total_duty?: number;
   include_duty_in_totals?: boolean;
   risk_adjusted_estimate: number;
+  /** This item plus everything under it. */
+  rollup_pert_estimate?: number;
   approval_status: string;
 }
 
@@ -199,6 +211,8 @@ export interface WBSApprovalResponse {
   submitted_by?: string | null;
   /** The approver had submitted the estimate themselves. */
   self_approved?: boolean;
+  /** Why it was last sent back; cleared when it is submitted again. */
+  rejection_comment?: string | null;
 }
 
 /** A read-only copy of an estimate, kept when it was approved. */
@@ -228,14 +242,14 @@ const ASSIGNMENT_NUMERIC = [
   'std_deviation',
   'duty_amount',
 ] as const;
-const ASSIGNMENT_PERCENT = ['duty_pct', 'import_content_pct', 'aii_pct'] as const;
+const ASSIGNMENT_OPTIONAL = ['duty_pct', 'import_content_pct', 'aii_pct', 'quantity', 'unit_rate'] as const;
 
-export type RawAssignment = Raw<Assignment, (typeof ASSIGNMENT_NUMERIC)[number] | (typeof ASSIGNMENT_PERCENT)[number]>;
+export type RawAssignment = Raw<Assignment, (typeof ASSIGNMENT_NUMERIC)[number] | (typeof ASSIGNMENT_OPTIONAL)[number]>;
 
 export function normalizeAssignment(raw: RawAssignment): Assignment {
   const out = { ...raw } as Record<string, unknown>;
   for (const key of ASSIGNMENT_NUMERIC) out[key] = toNumberOr0(raw[key]);
-  for (const key of ASSIGNMENT_PERCENT) out[key] = toNumber(raw[key]); // blank stays blank
+  for (const key of ASSIGNMENT_OPTIONAL) out[key] = toNumber(raw[key]); // blank stays blank
   return out as unknown as Assignment;
 }
 
@@ -454,4 +468,15 @@ export function calculate80ConfidenceInterval(
 export async function getEstimateRevisions(projectId: number, wbsId: number): Promise<EstimateRevision[]> {
   const response = await client.get<{ items: EstimateRevision[] }>(`/projects/${projectId}/wbs/${wbsId}/revisions`);
   return response.data.items;
+}
+
+/** Create every row or none. A 422 carries `detail.errors`: row (from 1), field and message. */
+export async function createAssignmentsBulk(projectId: number, wbsId: number, items: AssignmentCreate[]): Promise<Assignment[]> {
+  const response = await client.post<{ items: RawAssignment[] }>(`/projects/${projectId}/wbs/${wbsId}/assignments/bulk`, { items });
+  return response.data.items.map(normalizeAssignment);
+}
+
+export async function copyAssignments(projectId: number, wbsId: number, sourceWbsId: number): Promise<Assignment[]> {
+  const response = await client.post<{ items: RawAssignment[] }>(`/projects/${projectId}/wbs/${wbsId}/assignments/copy`, { source_wbs_id: sourceWbsId });
+  return response.data.items.map(normalizeAssignment);
 }

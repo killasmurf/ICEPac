@@ -28,7 +28,7 @@ describe('AssignmentList', () => {
     expect(await screen.findByText('ENG')).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /range/i })).toBeInTheDocument();
     expect(screen.getByText('$216.67')).toBeInTheDocument();
-    expect(screen.getByText('-')).toBeInTheDocument(); // missing supplier
+    expect(screen.getAllByText('-')).toHaveLength(3); // missing supplier, and no quantity x rate on either row
     // one PertRangeBar per row, labelled with its figures
     const bars = screen.getAllByRole('img', { name: /Best case/ });
     expect(bars).toHaveLength(2);
