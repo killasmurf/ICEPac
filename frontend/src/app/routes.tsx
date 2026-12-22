@@ -6,6 +6,7 @@ import { RequireAuth, RequireRole } from '../auth/RequireAuth';
 
 const Login = React.lazy(() => import('../pages/Login'));
 const Dashboard = React.lazy(() => import('../pages/Dashboard'));
+const MyWork = React.lazy(() => import('../pages/MyWork'));
 const Projects = React.lazy(() => import('../pages/Projects'));
 const ProjectDetail = React.lazy(() => import('../pages/ProjectDetail'));
 const Reports = React.lazy(() => import('../pages/Reports'));
@@ -29,6 +30,7 @@ export const AppRoutes: React.FC = () => (
       <Route element={<RequireAuth />}>
         <Route element={<AppLayout />}>
           <Route path="/" element={<Dashboard />} />
+          <Route path="/my-work" element={<MyWork />} />
           <Route path="/projects" element={<Projects />} />
           <Route path="/projects/:id" element={<ProjectDetail />} />
           <Route path="/reports" element={<Reports />} />

@@ -39,6 +39,9 @@ class WBS(Base):
     outline_level = Column(Integer, default=0, nullable=False)
     parent_id = Column(Integer, ForeignKey("tblWBS.id"), nullable=True, index=True)
 
+    # Position among the items under the same parent
+    sort_order = Column(Integer, default=0, nullable=False)
+
     # Schedule dates
     schedule_start = Column(DateTime, nullable=True)
     schedule_finish = Column(DateTime, nullable=True)
@@ -72,6 +75,7 @@ class WBS(Base):
     # Estimation fields (legacy)
     requirements = Column(Text, nullable=True)
     assumptions = Column(Text, nullable=True)
+    basis_sources = Column(Text, nullable=True)  # quotes, documents, past jobs
     approver = Column(String(255), nullable=True)
     approver_date = Column(DateTime, nullable=True)
     estimate_revision = Column(Integer, default=0)
@@ -80,6 +84,8 @@ class WBS(Base):
     # Valid values: draft, submitted, approved, rejected
     approval_status = Column(String(20), default="draft", nullable=False)
     submitted_by = Column(String(255), nullable=True)
+    # Why the item was sent back; cleared when it is submitted again
+    rejection_comment = Column(Text, nullable=True)
     self_approved = Column(Boolean, default=False, nullable=False)
 
     # Set when a re-imported schedule no longer has this task but it holds an

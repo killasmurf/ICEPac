@@ -7,6 +7,7 @@ import { miscRoutes } from './miscRoutes';
 import { projectDetailRoutes } from './projectDetailRoutes';
 import { projectsRoutes } from './projectsRoutes';
 import { reportsRoutes } from './reportsRoutes';
+import { workRoutes } from './workRoutes';
 
 export { loadFixture };
 
@@ -42,6 +43,7 @@ function defaultRoutes(): Record<string, Handler> {
     ...adminARoutes,
     ...miscRoutes,
     ...reportsRoutes,
+    ...workRoutes,
   };
 }
 

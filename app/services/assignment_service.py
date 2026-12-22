@@ -1,13 +1,20 @@
 """Resource Assignment service."""
 
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from fastapi import HTTPException, status
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.database.assignment import ResourceAssignment
-from app.models.database.resource import Resource
+from app.models.database.config_tables import (
+    BusinessArea,
+    CostType,
+    EstimatingTechnique,
+    Region,
+)
+from app.models.database.resource import Resource, Supplier
 from app.models.database.wbs import WBS
 from app.models.schemas.assignment import AssignmentCreate, AssignmentUpdate
 from app.repositories.assignment_repository import AssignmentRepository
@@ -101,6 +108,86 @@ class AssignmentService:
         self._validate_wbs_editable(assignment.wbs_id)
 
         return self.repository.delete(assignment_id)
+
+    def create_many(
+        self, wbs_id: int, rows: List[dict]
+    ) -> tuple[List[ResourceAssignment], List[dict]]:
+        """Create every row, or none. Returns (created, errors by row number)."""
+        self._validate_wbs_editable(wbs_id)
+        known = {
+            "resource_code": self._codes(Resource.resource_code),
+            "supplier_code": self._codes(Supplier.supplier_code),
+            "cost_type_code": self._codes(CostType.code),
+            "region_code": self._codes(Region.code),
+            "bus_area_code": self._codes(BusinessArea.code),
+            "estimating_technique_code": self._codes(EstimatingTechnique.code),
+        }
+        valid, errors = [], []
+        for number, row in enumerate(rows, 1):
+            problems = {}
+            try:
+                data = AssignmentCreate.model_validate(row)
+            except ValidationError as exc:
+                for e in exc.errors():
+                    problems[str(e["loc"][0]) if e["loc"] else "row"] = e["msg"]
+            else:
+                problems = self._row_problems(data, known)
+                valid.append(data)
+            errors += [
+                {"row": number, "field": f, "message": m} for f, m in problems.items()
+            ]
+        if errors:
+            return [], errors
+        created = [
+            ResourceAssignment(wbs_id=wbs_id, **data.model_dump()) for data in valid
+        ]
+        self.db.add_all(created)
+        self.db.commit()
+        for item in created:
+            self.db.refresh(item)
+        return created, []
+
+    def _codes(self, column) -> set:
+        return set(self.db.scalars(select(column)))
+
+    @staticmethod
+    def _row_problems(data: AssignmentCreate, known: Dict[str, set]) -> Dict[str, str]:
+        problems = {}
+        for field, codes in known.items():
+            code = getattr(data, field)
+            if code and code not in codes:
+                problems[field] = f"'{code}' is not a known code"
+        if data.best_estimate > data.likely_estimate:
+            problems["best_estimate"] = "Best must not be more than likely"
+        if data.likely_estimate > data.worst_estimate:
+            problems["worst_estimate"] = "Worst must not be less than likely"
+        if (data.aii_pct or 0) + (data.import_content_pct or 0) > 100:
+            problems["import_content_pct"] = (
+                "Australian and import content cannot exceed 100%"
+            )
+        return problems
+
+    def copy_from(self, wbs_id: int, source_wbs_id: int) -> List[ResourceAssignment]:
+        """Copy every assignment of another item, in this project or another."""
+        self._validate_wbs_editable(wbs_id)
+        if source_wbs_id == wbs_id or not self.wbs_repo.get(source_wbs_id):
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, "Choose another item to copy from"
+            )
+        fields = AssignmentCreate.model_fields
+        created = [
+            ResourceAssignment(wbs_id=wbs_id, **{f: getattr(a, f) for f in fields})
+            for a in self.repository.get_by_wbs(source_wbs_id)
+        ]
+        if not created:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, "That item has no assignments to copy"
+            )
+        self.db.add_all(created)
+        self.db.commit()
+        for item in created:
+            self.db.refresh(item)
+        return created
 
     @staticmethod
     def _validate_content(aii_pct, import_content_pct) -> None:

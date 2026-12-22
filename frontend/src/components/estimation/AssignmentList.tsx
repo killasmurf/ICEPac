@@ -2,10 +2,13 @@ import React, { useMemo } from 'react';
 import { Box, Button, IconButton, Tooltip, Typography } from '@mui/material';
 import type { GridColDef } from '@mui/x-data-grid';
 import EditIcon from '@mui/icons-material/Edit';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import DeleteIcon from '@mui/icons-material/Delete';
+import type { Theme } from '@mui/material/styles';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import AddIcon from '@mui/icons-material/Add';
 import { Assignment } from '../../api/estimation';
-import { formatCurrency } from '../../utils/format';
+import { formatCurrency, formatNumber } from '../../utils/format';
 import { DataTable } from '../common/DataTable';
 import { PertRangeBar } from '../common/PertRangeBar';
 import TotalsStrip from './TotalsStrip';
@@ -16,6 +19,10 @@ interface AssignmentListProps {
   onAdd: () => void;
   onEdit: (assignment: Assignment) => void;
   onDelete: (assignment: Assignment) => void;
+  onDuplicate?: (assignment: Assignment) => void;
+  /** Opens spreadsheet-style entry. */
+  onAddMany?: () => void;
+  onCopyFrom?: () => void;
   readonly?: boolean;
   /** Narrow host (the inline detail pane): hides the low-priority Supplier and Std Dev columns and tightens widths. */
   compact?: boolean;
@@ -23,11 +30,16 @@ interface AssignmentListProps {
 
 const money = (value: number | null | undefined) => formatCurrency(value);
 
+const PHONE_HIDDEN = ['supplier_code', 'quantity', 'best_estimate', 'likely_estimate', 'worst_estimate', 'std_deviation', 'range'];
+
 const AssignmentList: React.FC<AssignmentListProps> = ({
   assignments,
   onAdd,
   onEdit,
   onDelete,
+  onDuplicate,
+  onAddMany,
+  onCopyFrom,
   readonly = false,
   compact = false,
 }) => {
@@ -67,6 +79,17 @@ const AssignmentList: React.FC<AssignmentListProps> = ({
         minWidth: 100,
         flex: 0.8,
         valueFormatter: (value: string | null) => value || '-',
+      },
+      {
+        field: 'quantity',
+        headerName: 'Quantity × rate',
+        minWidth: 150,
+        flex: 1,
+        sortable: false,
+        valueGetter: (_v, row) =>
+          row.quantity !== null && row.unit_rate !== null
+            ? `${formatNumber(row.quantity)}${row.unit ? ` ${row.unit}` : ''} × ${money(row.unit_rate)}`
+            : '-',
       },
       amount('best_estimate', 'Best'),
       amount('likely_estimate', 'Likely'),
@@ -109,7 +132,7 @@ const AssignmentList: React.FC<AssignmentListProps> = ({
         disableColumnMenu: true,
         align: 'center',
         headerAlign: 'center',
-        minWidth: compact ? 88 : 110,
+        minWidth: compact ? 116 : 130,
         renderCell: ({ row }) => (
           <Box sx={{ display: 'flex', gap: 0.5 }}>
             <Tooltip title="Edit">
@@ -117,6 +140,13 @@ const AssignmentList: React.FC<AssignmentListProps> = ({
                 <EditIcon fontSize="small" />
               </IconButton>
             </Tooltip>
+            {onDuplicate && (
+              <Tooltip title="Duplicate">
+                <IconButton size="small" aria-label={`Duplicate assignment ${row.resource_code}`} onClick={() => onDuplicate(row)}>
+                  <ContentCopyIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
             <Tooltip title="Delete">
               <IconButton
                 size="small"
@@ -132,11 +162,16 @@ const AssignmentList: React.FC<AssignmentListProps> = ({
       });
     }
     return cols;
-  }, [readonly, compact, onEdit, onDelete]);
+  }, [readonly, compact, onEdit, onDelete, onDuplicate]);
 
+  const isPhone = useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'));
   const columnVisibilityModel = useMemo(
-    () => (compact ? { supplier_code: false, std_deviation: false } : undefined),
-    [compact],
+    () => {
+      // A phone keeps what identifies a row, its cost and its buttons in view; the totals below give the rest.
+      if (isPhone) return Object.fromEntries(PHONE_HIDDEN.map((field) => [field, false]));
+      return compact ? { supplier_code: false, std_deviation: false, quantity: false } : undefined;
+    },
+    [compact, isPhone],
   );
 
   return (
@@ -146,9 +181,21 @@ const AssignmentList: React.FC<AssignmentListProps> = ({
           Resource Assignments
         </Typography>
         {!readonly && (
-          <Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={onAdd} size="small">
-            Add Assignment
-          </Button>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 1 }}>
+            {onCopyFrom && (
+              <Button size="small" onClick={onCopyFrom}>
+                Copy from…
+              </Button>
+            )}
+            {onAddMany && (
+              <Button size="small" onClick={onAddMany}>
+                Add several
+              </Button>
+            )}
+            <Button variant="contained" color="secondary" startIcon={<AddIcon />} onClick={onAdd} size="small">
+              Add Assignment
+            </Button>
+          </Box>
         )}
       </Box>
 

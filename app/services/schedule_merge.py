@@ -74,7 +74,7 @@ class ScheduleMerge:
 
         result: Dict[int, WBS] = {}
         added, renamed = 0, []
-        for task in tasks:
+        for position, task in enumerate(tasks):
             item = by_uid.get(task.unique_id)
             if item is None:
                 item = WBS(project_id=self.project_id, task_unique_id=task.unique_id)
@@ -92,6 +92,7 @@ class ScheduleMerge:
             for name, value in _fields(task).items():
                 setattr(item, name, value)
             item.removed_from_schedule = False
+            item.sort_order = position
             result[task.unique_id] = item
         self.db.flush()  # new items get their ids
 
@@ -101,11 +102,20 @@ class ScheduleMerge:
             item.parent_id = parent.id if parent is not None else None
 
         matched = {item.id for item in result.values()}
-        missing = [item for item in existing if item.id not in matched]
+        # Items added in ICEPac were never in the schedule, so they just stay.
+        missing = [
+            w for w in existing if w.id not in matched and w.task_unique_id is not None
+        ]
         kept = [item for item in missing if item.id in worked_on]
         dropped = [item for item in missing if item.id not in worked_on]
         for item in kept:
             item.removed_from_schedule = True
+        # Scheduled items come first, in schedule order; the rest keep theirs.
+        others = [w for w in existing if w.id not in matched]
+        for position, item in enumerate(
+            sorted(others, key=lambda w: (w.sort_order, w.id)), len(tasks)
+        ):
+            item.sort_order = position
         self.db.flush()
         self._delete([item.id for item in dropped])
 
@@ -127,7 +137,16 @@ class ScheduleMerge:
     def _ids_with_work(self, items: List[WBS]) -> Set[int]:
         """Ids holding an assignment, a risk, an approved copy or an approval."""
         ids = {w.id for w in items if (w.approval_status or "draft") != "draft"}
-        ids |= {w.id for w in items if w.requirements or w.assumptions}
+        ids |= {
+            w.id for w in items if w.requirements or w.assumptions or w.basis_sources
+        }
+        # Parents of items added in ICEPac stay, or those items lose their place.
+        parents = {w.id: w.parent_id for w in items}
+        for w in items:
+            node = w.parent_id if w.task_unique_id is None else None
+            while node is not None and node not in ids:
+                ids.add(node)
+                node = parents.get(node)
         in_project = select(WBS.id).where(WBS.project_id == self.project_id)
         for column in (ResourceAssignment.wbs_id, Risk.wbs_id, EstimateRevision.wbs_id):
             ids |= set(self.db.scalars(select(column).where(column.in_(in_project))))

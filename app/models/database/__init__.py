@@ -15,6 +15,7 @@ from app.models.database.config_tables import (
     SeverityLevel,
 )
 from app.models.database.estimate_revision import EstimateRevision
+from app.models.database.estimate_snapshot import EstimateSnapshot
 from app.models.database.help import HelpCategory, HelpDescription, HelpTopic
 from app.models.database.import_job import ImportJob, ImportStatus
 from app.models.database.project import Project, ProjectSourceFormat, ProjectStatus
@@ -36,6 +37,7 @@ __all__ = [
     "ResourceAssignment",
     "Risk",
     "EstimateRevision",
+    "EstimateSnapshot",
     "ImportJob",
     "ImportStatus",
     "ReportJob",

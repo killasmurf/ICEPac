@@ -11,7 +11,7 @@ import { resourcesApi } from '../../api/admin';
 import { PertRangeBar } from '../common/PertRangeBar';
 import { formatCurrency } from '../../utils/format';
 import { FormDialog } from '../common/FormDialog';
-import { currencySymbol, parseAmount, validateOptionalPercent, validateThreePoint } from './estimationUtils';
+import { currencySymbol, parseAmount, validateMoney, validateOptionalPercent, validateThreePoint } from './estimationUtils';
 
 interface AssignmentFormProps {
   open: boolean;
@@ -19,7 +19,7 @@ interface AssignmentFormProps {
   onSubmit: (data: AssignmentCreate | AssignmentUpdate) => Promise<void>;
   assignment?: Assignment | null;
   /** `supplier_code` is the resource's default supplier; when a list does not carry it the form looks it up. */
-  resources: { code: string; description: string; supplier_code?: string | null }[];
+  resources: { code: string; description: string; supplier_code?: string | null; unit?: string | null; rate?: number }[];
   suppliers: { code: string; name: string }[];
   costTypes: { code: string; description: string }[];
   regions: { code: string; description: string }[];
@@ -38,6 +38,9 @@ export interface AssignmentFormDraft {
   region_code: string;
   bus_area_code: string;
   estimating_technique_code: string;
+  quantity: string;
+  unit: string;
+  unit_rate: string;
   best_estimate: string;
   likely_estimate: string;
   worst_estimate: string;
@@ -48,8 +51,8 @@ export interface AssignmentFormDraft {
 
 type FormState = AssignmentFormDraft;
 
-/** A percentage that was never entered shows as blank, not 0. */
-const percentText = (value: number | null) => (value === null ? '' : String(value));
+/** A number that was never entered shows as blank, not 0. */
+const optionalText = (value: number | null) => (value === null ? '' : String(value));
 
 const toFormData = (assignment?: Assignment | null): FormState =>
   assignment
@@ -60,12 +63,15 @@ const toFormData = (assignment?: Assignment | null): FormState =>
         region_code: assignment.region_code || '',
         bus_area_code: assignment.bus_area_code || '',
         estimating_technique_code: assignment.estimating_technique_code || '',
+        quantity: optionalText(assignment.quantity),
+        unit: assignment.unit ?? '',
+        unit_rate: optionalText(assignment.unit_rate),
         best_estimate: String(assignment.best_estimate),
         likely_estimate: String(assignment.likely_estimate),
         worst_estimate: String(assignment.worst_estimate),
-        duty_pct: percentText(assignment.duty_pct),
-        import_content_pct: percentText(assignment.import_content_pct),
-        aii_pct: percentText(assignment.aii_pct),
+        duty_pct: optionalText(assignment.duty_pct),
+        import_content_pct: optionalText(assignment.import_content_pct),
+        aii_pct: optionalText(assignment.aii_pct),
       }
     : {
         resource_code: '',
@@ -74,6 +80,9 @@ const toFormData = (assignment?: Assignment | null): FormState =>
         region_code: '',
         bus_area_code: '',
         estimating_technique_code: '',
+        quantity: '',
+        unit: '',
+        unit_rate: '',
         best_estimate: '0',
         likely_estimate: '0',
         worst_estimate: '0',
@@ -134,8 +143,15 @@ const AssignmentForm: React.FC<AssignmentFormProps> = ({
   };
   const handleResourceChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const code = event.target.value;
-    commit({ ...latest.current, resource_code: code });
     const known = resources.find((r) => r.code === code);
+    const cur = latest.current;
+    commit({
+      ...cur,
+      resource_code: code,
+      // The library's unit and rate are a starting point; typed ones are never replaced.
+      unit: cur.unit || (known?.unit ?? ''),
+      unit_rate: cur.unit_rate || (known?.rate ? String(known.rate) : ''),
+    });
     if (known?.supplier_code) {
       fillSupplier(code, known.supplier_code);
     } else if (known && known.supplier_code === undefined) {
@@ -148,6 +164,24 @@ const AssignmentForm: React.FC<AssignmentFormProps> = ({
         })
         .catch(() => undefined); // best effort: the supplier can still be chosen by hand
     }
+  };
+
+  // Quantity x rate sets the likely cost. Best and worst keep their proportion to it, so a range that was already
+  // entered survives a change of quantity.
+  const applyBuildUp = (field: 'quantity' | 'unit_rate', value: string) => {
+    const next = { ...latest.current, [field]: value };
+    const quantity = parseAmount(next.quantity);
+    const rate = parseAmount(next.unit_rate);
+    if (quantity !== null && rate !== null) {
+      const cents = (v: number) => String(Math.round(v * 100) / 100);
+      const before = parseAmount(next.likely_estimate) ?? 0;
+      const after = quantity * rate;
+      const scale = (v: string) => (before > 0 ? ((parseAmount(v) ?? before) * after) / before : after);
+      next.best_estimate = cents(scale(next.best_estimate));
+      next.worst_estimate = cents(scale(next.worst_estimate));
+      next.likely_estimate = cents(after);
+    }
+    commit(next);
   };
 
   const threePointErrors = validateThreePoint({
@@ -164,9 +198,12 @@ const AssignmentForm: React.FC<AssignmentFormProps> = ({
   if (!percentErrors.aii_pct && !percentErrors.import_content_pct && contentTotal > 100) {
     percentErrors.import_content_pct = 'Australian and import content cannot exceed 100%';
   }
+  const amountError = (v: string) => (v.trim() === '' ? undefined : validateMoney(v));
+  const quantityError = amountError(formData.quantity);
+  const rateError = amountError(formData.unit_rate);
   const resourceMissing = !formData.resource_code;
   const invalid =
-    resourceMissing || Object.keys(threePointErrors).length > 0 || Object.values(percentErrors).some(Boolean);
+    resourceMissing || Boolean(quantityError || rateError) || Object.keys(threePointErrors).length > 0 || Object.values(percentErrors).some(Boolean);
 
   const handleSubmit = async () => {
     if (invalid) return;
@@ -179,6 +216,9 @@ const AssignmentForm: React.FC<AssignmentFormProps> = ({
         region_code: formData.region_code,
         bus_area_code: formData.bus_area_code,
         estimating_technique_code: formData.estimating_technique_code,
+        quantity: parseAmount(formData.quantity),
+        unit: formData.unit.trim() || null,
+        unit_rate: parseAmount(formData.unit_rate),
         best_estimate: parseAmount(formData.best_estimate) ?? 0,
         likely_estimate: parseAmount(formData.likely_estimate) ?? 0,
         worst_estimate: parseAmount(formData.worst_estimate) ?? 0,
@@ -374,6 +414,34 @@ const AssignmentForm: React.FC<AssignmentFormProps> = ({
           <Typography variant="subtitle1" component="h3" gutterBottom>
             Three-Point Estimation
           </Typography>
+        </Grid>
+
+        <Grid size={{ xs: 6, sm: 4 }}>
+          <TextField
+            fullWidth
+            type="number"
+            label="Quantity"
+            value={formData.quantity}
+            onChange={(e) => applyBuildUp('quantity', e.target.value)}
+            error={Boolean(quantityError)}
+            helperText={quantityError ?? 'Optional'}
+            slotProps={{ htmlInput: { min: 0, step: 'any' } }}
+          />
+        </Grid>
+        <Grid size={{ xs: 6, sm: 4 }}>
+          <TextField fullWidth label="Unit" value={formData.unit} onChange={handleChange('unit')} helperText="For example: day, m³" />
+        </Grid>
+        <Grid size={{ xs: 12, sm: 4 }}>
+          <TextField
+            fullWidth
+            type="number"
+            label="Rate"
+            value={formData.unit_rate}
+            onChange={(e) => applyBuildUp('unit_rate', e.target.value)}
+            error={Boolean(rateError)}
+            helperText={rateError ?? 'Quantity × rate fills the costs below'}
+            slotProps={{ input: moneyAdornment, htmlInput: { min: 0, step: 'any' } }}
+          />
         </Grid>
 
         {threePointField('best_estimate', 'best', 'Best Estimate', 'Optimistic cost')}

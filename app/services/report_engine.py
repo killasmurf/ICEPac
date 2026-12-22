@@ -33,10 +33,15 @@ REPORT_COLUMNS = {
         {"key": "resource_code", "label": "Resource"},
         {"key": "cost_type", "label": "Cost Type"},
         {"key": "technique", "label": "Technique"},
+        {"key": "quantity", "label": "Quantity"},
+        {"key": "unit", "label": "Unit"},
+        {"key": "unit_rate", "label": "Rate ($)"},
         {"key": "best_estimate", "label": "Best ($)"},
         {"key": "likely_estimate", "label": "Likely ($)"},
         {"key": "worst_estimate", "label": "Worst ($)"},
         {"key": "pert_estimate", "label": "PERT ($)"},
+        {"key": "assumptions", "label": "Assumptions"},
+        {"key": "basis_sources", "label": "Sources"},
         {"key": "approval_status", "label": "Status"},
     ],
     ReportType.RISK_ASSESSMENT: [
@@ -109,6 +114,18 @@ for rt, first_label in _COST_FIRST_COLUMN_LABEL.items():
         {**col, "label": first_label} if i == 0 else dict(col)
         for i, col in enumerate(_COST_COLUMNS)
     ]
+
+REPORT_COLUMNS[ReportType.BOE_BY_WBS] = [
+    {"key": "group_label", "label": "WBS Item"},
+    {"key": "pert_total", "label": "PERT ($)"},
+    {"key": "confidence_80_low", "label": "80% Low"},
+    {"key": "confidence_80_high", "label": "80% High"},
+    {"key": "std_dev", "label": "Std Dev"},
+    {"key": "requirements", "label": "Requirements"},
+    {"key": "assumptions", "label": "Assumptions"},
+    {"key": "basis_sources", "label": "Sources"},
+    {"key": "approval_status", "label": "Status"},
+]
 
 for rt in [ReportType.RISK_SUMMARY]:
     REPORT_COLUMNS[rt] = [

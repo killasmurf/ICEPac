@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Alert,
+  AlertTitle,
   Box,
   Button,
   Chip,
@@ -180,6 +181,13 @@ const ApprovalWorkflow: React.FC<ApprovalWorkflowProps> = ({
         })}
       </Stepper>
 
+      {approvalStatus.rejection_comment && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          <AlertTitle>Sent back</AlertTitle>
+          {approvalStatus.rejection_comment}
+        </Alert>
+      )}
+
       {/* Approver Info */}
       {approvalStatus.approver && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -295,6 +303,7 @@ const ApprovalWorkflow: React.FC<ApprovalWorkflowProps> = ({
         open={rejectDialogOpen}
         title="Reject Estimate"
         submitLabel="Reject"
+        submitDisabled={!rejectComment.trim()}
         loading={loading}
         onClose={() => setRejectDialogOpen(false)}
         onSubmit={() => act('reject', rejectComment)}
@@ -307,7 +316,7 @@ const ApprovalWorkflow: React.FC<ApprovalWorkflowProps> = ({
           value={rejectComment}
           onChange={(e) => setRejectComment(e.target.value)}
           placeholder="Explain why this estimate is being rejected..."
-          helperText="Recorded in the audit log. Optional."
+          helperText="Required. The estimator sees this on the item."
           autoFocus
         />
       </FormDialog>

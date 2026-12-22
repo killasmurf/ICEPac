@@ -144,8 +144,14 @@ test.describe('WBS detail panel', () => {
     await openPanel(page);
     const grid = page.getByRole('grid', { name: 'Resource assignments' });
     await expect(grid.getByText('ENG')).toBeVisible();
-    await scrollGridRight(grid);
-    await expect(grid.getByRole('img', { name: /Best case \$100\.00/ })).toBeVisible();
+    if (testInfo.project.name === 'mobile') {
+      // A phone shows the cost and the buttons without sideways scrolling, and leaves the range to the edit form.
+      await expect(grid.getByText('$216.67')).toBeInViewport({ ratio: 1 });
+      await expect(grid.getByRole('button', { name: 'Delete assignment ENG' })).toBeInViewport({ ratio: 1 });
+    } else {
+      await scrollGridRight(grid);
+      await expect(grid.getByRole('img', { name: /Best case \$100\.00/ })).toBeVisible();
+    }
     await saveScreenshot(page, testInfo, 'phase-4', 'wbs-panel-light');
   });
 

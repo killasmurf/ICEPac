@@ -88,6 +88,9 @@ describe('decimal normalisers', () => {
     duty_pct: '100.00',
     import_content_pct: '0.00',
     aii_pct: '0.00',
+    quantity: '10.00',
+    unit: 'day',
+    unit_rate: '1500.05',
     pert_estimate: 15333.42,
     std_deviation: '1333.33',
     duty_amount: 0,
@@ -102,6 +105,8 @@ describe('decimal normalisers', () => {
     expect(a.worst_estimate).toBe(20000);
     expect(a.duty_pct).toBe(100);
     expect(a.std_deviation).toBeCloseTo(1333.33, 2);
+    expect(a.quantity).toBe(10);
+    expect(a.unit_rate).toBe(1500.05);
     expect(a.pert_estimate).toBe(15333.42);
     expect(a.resource_code).toBe('ENG');
     // Summing never produces NaN

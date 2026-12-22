@@ -15,11 +15,13 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.database.import_job import ImportJob, ImportStatus
 from app.models.database.project import ProjectSourceFormat, ProjectStatus
+from app.repositories.assignment_repository import AssignmentRepository
 from app.repositories.import_job_repository import ImportJobRepository
 from app.repositories.project_repository import ProjectRepository
 from app.repositories.wbs_repository import WBSRepository
 from app.services.mpp_parser import MPPParser
 from app.services.schedule_merge import ScheduleMerge
+from app.services.snapshot_service import SnapshotService
 from app.utils.validators import get_content_type, sanitize_filename, validate_file
 
 logger = logging.getLogger(__name__)
@@ -168,6 +170,13 @@ class ImportService:
             self._update_progress(job, ImportStatus.CREATING_RECORDS, 50)
 
             # Merge into the existing WBS: estimates survive a revised schedule
+            if self._has_estimate(job.project_id):
+                SnapshotService(self.db).save(
+                    job.project_id,
+                    f"Before importing {job.filename}",
+                    "import",
+                    commit=False,
+                )
             summary = ScheduleMerge(self.db, job.project_id).apply(parsed.tasks)
             self._update_progress(job, ImportStatus.CREATING_RECORDS, 95)
 
@@ -244,6 +253,9 @@ class ImportService:
         except Exception as e:
             logger.error("S3 download failed for %s: %s", s3_key, e)
             return None
+
+    def _has_estimate(self, project_id: int) -> bool:
+        return AssignmentRepository(self.db).count_by_project(project_id) > 0
 
     def _update_progress(
         self,

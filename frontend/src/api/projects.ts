@@ -131,6 +131,7 @@ export interface WBSItem {
   // Estimation (BOE) fields
   requirements: string | null;
   assumptions: string | null;
+  basis_sources?: string | null;
   // Approval workflow (Phase 4)
   approver: string | null;
   approver_date: string | null;

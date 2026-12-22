@@ -22,7 +22,7 @@ class WBSRepository(BaseRepository[WBS]):
         stmt = (
             select(WBS)
             .where(WBS.project_id == project_id)
-            .order_by(WBS.outline_level, WBS.id)
+            .order_by(WBS.outline_level, WBS.sort_order, WBS.id)
             .offset(skip)
             .limit(limit)
         )

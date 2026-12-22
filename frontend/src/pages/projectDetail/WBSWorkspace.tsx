@@ -6,8 +6,14 @@ import { styled, useTheme } from '@mui/material/styles';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import TouchAppOutlinedIcon from '@mui/icons-material/TouchAppOutlined';
 import { Group, Panel, Separator } from 'react-resizable-panels';
-import { useQueryClient } from '@tanstack/react-query';
-import type { WBSItem } from '../../api/projects';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { WBSItem, WBSTreeNode } from '../../api/projects';
+import { deleteWbsItem, reorderWbsItem } from '../../api/wbs';
+import { useAuth } from '../../auth/AuthContext';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { useToast } from '../../components/feedback/ToastProvider';
+import { WbsItemDialog, type WbsDialogTarget } from '../../components/project/WbsItemDialog';
+import { pluralise } from '../../utils/number';
 import EmptyState from '../../components/common/EmptyState';
 import WBSDetailPanel from '../../components/estimation/WBSDetailPanel';
 import WBSTree from '../../components/project/WBSTree';
@@ -29,6 +35,8 @@ const Handle = styled(Separator)(({ theme }) => {
     '&:focus-visible': { outline: `2px solid ${p.secondary.main}`, outlineOffset: -2 },
   };
 });
+
+const countBelow = (node: WBSTreeNode): number => (node.children ?? []).reduce((n, c) => n + 1 + countBelow(c), 0);
 
 export interface WBSWorkspaceProps {
   projectId: number;
@@ -82,7 +90,39 @@ const WBSWorkspace: React.FC<WBSWorkspaceProps> = ({
     void invalidateEstimation(queryClient, projectId);
   }, [queryClient, projectId]);
 
+  const { role } = useAuth();
+  const toast = useToast();
+  const canEdit = role !== 'viewer';
+  const [itemDialog, setItemDialog] = useState<WbsDialogTarget | null>(null);
+  const [deleting, setDeleting] = useState<WBSTreeNode | null>(null);
+  const refreshProject = () => queryClient.invalidateQueries({ queryKey: ['projects', projectId] });
+
+  const reorder = useMutation({
+    mutationFn: (direction: 'up' | 'down') => reorderWbsItem(projectId, selectedId as number, direction),
+    onSuccess: () => void refreshProject(),
+  });
+  const remove = useMutation({
+    mutationFn: (node: WBSTreeNode) => deleteWbsItem(projectId, node.id),
+    onSuccess: () => {
+      toast.success('Item deleted');
+      setDeleting(null);
+      handleClose();
+      void refreshProject();
+    },
+    onError: () => setDeleting(null),
+  });
+  const below = deleting ? countBelow(deleting) : 0;
+
   const panelProps = {
+    itemActions:
+      canEdit && selected
+        ? {
+            onAddChild: () => setItemDialog({ mode: 'create', parentId: selected.id }),
+            onEdit: () => setItemDialog({ mode: 'edit', item: selected }),
+            onMove: (direction: 'up' | 'down') => reorder.mutate(direction),
+            onDelete: () => setDeleting(selected),
+          }
+        : undefined,
     onClose: handleClose,
     onChanged: handleChanged,
     uiState: panelUi,
@@ -107,10 +147,18 @@ const WBSWorkspace: React.FC<WBSWorkspaceProps> = ({
       onNodeClick={handleSelect}
       selectedId={selectedId}
       pertTotals={pertTotals}
+      onAdd={canEdit ? () => setItemDialog({ mode: 'create', parentId: null }) : undefined}
       emptyAction={
-        <Button variant="contained" color="secondary" onClick={onOpenImports}>
-          Import a project file
-        </Button>
+        canEdit ? (
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 1 }}>
+            <Button variant="contained" color="secondary" onClick={() => setItemDialog({ mode: 'create', parentId: null })}>
+              Add first item
+            </Button>
+            <Button variant="outlined" onClick={onOpenImports}>
+              Import a project file
+            </Button>
+          </Box>
+        ) : undefined
       }
     />
   );
@@ -146,6 +194,35 @@ const WBSWorkspace: React.FC<WBSWorkspaceProps> = ({
       )}
 
       {!isDesktop && <WBSDetailPanel {...panelProps} open={panelOpen} />}
+
+      {itemDialog && (
+        <WbsItemDialog
+          projectId={projectId}
+          tree={data?.items ?? []}
+          target={itemDialog}
+          onClose={() => setItemDialog(null)}
+          onSaved={(item) => {
+            void refreshProject();
+            onSelect(item.id);
+            setDetailOpen(true);
+          }}
+        />
+      )}
+      <ConfirmDialog
+        open={deleting !== null}
+        title="Delete WBS item?"
+        message={
+          deleting &&
+          `Delete ${deleting.wbs_code ? `${deleting.wbs_code} ` : ''}${deleting.wbs_title}${
+            below > 0 ? ` and the ${pluralise(below, 'item')} under it` : ''
+          }, with their assignments and risks? This cannot be undone.`
+        }
+        confirmLabel="Delete"
+        destructive
+        loading={remove.isPending}
+        onConfirm={() => deleting && remove.mutate(deleting)}
+        onClose={() => setDeleting(null)}
+      />
     </Card>
   );
 };

@@ -95,6 +95,11 @@ class ReportRepository:
                 WBS.wbs_title,
                 WBS.approval_status,
                 WBS.assumptions,
+                WBS.requirements,
+                WBS.basis_sources,
+                a.quantity,
+                a.unit,
+                a.unit_rate,
             )
             .order_by(WBS.wbs_code, WBS.id, a.resource_code, a.id)
             .all()
@@ -151,6 +156,9 @@ class ReportRepository:
                 "group_label": self._wbs_label(first[wbs_id]),
                 "wbs_code": first[wbs_id].wbs_code,
                 "approval_status": first[wbs_id].approval_status,
+                "requirements": first[wbs_id].requirements or "",
+                "assumptions": first[wbs_id].assumptions or "",
+                "basis_sources": first[wbs_id].basis_sources or "",
                 **self._cost_columns(total),
             }
             for wbs_id, total in groups.items()
@@ -185,11 +193,17 @@ class ReportRepository:
                     "cost_type": r.cost_type_code or "",
                     "technique": r.estimating_technique_code or "",
                     "resource_code": r.resource_code or "",
+                    "quantity": float(r.quantity) if r.quantity is not None else None,
+                    "unit": r.unit or "",
+                    "unit_rate": (
+                        float(r.unit_rate) if r.unit_rate is not None else None
+                    ),
                     "best_estimate": cost.best,
                     "likely_estimate": cost.likely,
                     "worst_estimate": cost.worst,
                     "pert_estimate": cost.pert,
                     "assumptions": r.assumptions or "",
+                    "basis_sources": r.basis_sources or "",
                     "approval_status": r.approval_status or "draft",
                 }
             )

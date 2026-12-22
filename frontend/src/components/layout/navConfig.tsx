@@ -1,5 +1,6 @@
 import React from 'react';
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
+import AssignmentTurnedInOutlinedIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
 import AdminPanelSettingsOutlinedIcon from '@mui/icons-material/AdminPanelSettingsOutlined';
@@ -35,6 +36,7 @@ export const navSections: NavSection[] = [
     label: 'Workspace',
     items: [
       { label: 'Dashboard', path: '/', icon: <DashboardOutlinedIcon />, exact: true },
+      { label: 'My Work', path: '/my-work', icon: <AssignmentTurnedInOutlinedIcon />, roles: ['admin', 'manager', 'user'] },
       { label: 'Projects', path: '/projects', icon: <FolderOutlinedIcon /> },
       { label: 'Reports', path: '/reports', icon: <AssessmentOutlinedIcon /> },
     ],

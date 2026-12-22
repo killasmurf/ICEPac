@@ -104,6 +104,7 @@ const Dashboard: React.FC = () => {
         value: s ? formatNumber(s.wbs.pending) : null,
         hint: s ? `of ${pluralise(s.wbs.total, 'WBS item')}` : undefined,
         icon: <AssignmentTurnedInOutlined />,
+        to: canCreate ? '/my-work' : undefined,
       },
       {
         // Closed risks are not counted.

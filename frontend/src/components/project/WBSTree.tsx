@@ -17,6 +17,7 @@ import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
 import Typography from '@mui/material/Typography';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import AddIcon from '@mui/icons-material/Add';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import { WBSItem, WBSTreeNode } from '../../api/projects';
@@ -50,6 +51,8 @@ export interface WBSTreeProps {
   pertTotals?: Readonly<Record<number, number>>;
   /** Shown in the empty state, e.g. a button that opens the import tab. */
   emptyAction?: React.ReactNode;
+  /** Shows an "Add item" button that calls this. */
+  onAdd?: () => void;
 }
 
 const INDENT_PX = 16;
@@ -157,7 +160,7 @@ const TreeRow = React.memo(function TreeRow({
   );
 });
 
-const WBSTree: React.FC<WBSTreeProps> = ({ projectId, onNodeClick, selectedId, pertTotals, emptyAction }) => {
+const WBSTree: React.FC<WBSTreeProps> = ({ projectId, onNodeClick, selectedId, pertTotals, emptyAction, onAdd }) => {
   const { data, isPending, isError, refetch } = useWbsTree(projectId);
   const tree = useMemo(() => data?.items ?? [], [data]);
 
@@ -280,7 +283,7 @@ const WBSTree: React.FC<WBSTreeProps> = ({ projectId, onNodeClick, selectedId, p
       <EmptyState
         icon={<AccountTreeOutlinedIcon />}
         title="No WBS yet"
-        description="Import an MS Project file to populate the work breakdown structure."
+        description="Add the first item, or import an MS Project file to fill the work breakdown structure."
         action={emptyAction}
       />
     );
@@ -298,7 +301,12 @@ const WBSTree: React.FC<WBSTreeProps> = ({ projectId, onNodeClick, selectedId, p
               ? `${formatNumber(filter.matches.size)} of ${pluralise(data?.total ?? 0, 'item')} match`
               : pluralise(data?.total ?? 0, 'item')}
           </Typography>
-          <Box sx={{ display: 'flex', gap: 0.5 }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+            {onAdd && (
+              <Button size="small" startIcon={<AddIcon />} onClick={onAdd}>
+                Add item
+              </Button>
+            )}
             <Button size="small" onClick={() => setExpandedOverride(expandableIds(tree))}>
               Expand all
             </Button>

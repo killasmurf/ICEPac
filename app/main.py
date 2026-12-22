@@ -140,6 +140,7 @@ from app.routes import (  # noqa: E402
     project,
     reports,
     risk,
+    work,
 )
 
 app.include_router(auth.router, prefix=settings.API_V1_PREFIX, tags=["Authentication"])
@@ -147,6 +148,7 @@ app.include_router(admin.router, prefix=settings.API_V1_PREFIX, tags=["Admin"])
 app.include_router(dashboard.router, prefix=settings.API_V1_PREFIX, tags=["Dashboard"])
 app.include_router(help.router, prefix=settings.API_V1_PREFIX, tags=["Help"])
 app.include_router(project.router, prefix=settings.API_V1_PREFIX, tags=["Projects"])
+app.include_router(work.router, prefix=settings.API_V1_PREFIX)
 app.include_router(
     estimation.router, prefix=settings.API_V1_PREFIX, tags=["Estimation"]
 )

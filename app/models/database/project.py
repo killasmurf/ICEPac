@@ -90,6 +90,7 @@ class Project(Base):
     import_jobs = relationship(
         "ImportJob", back_populates="project", cascade="all, delete-orphan"
     )
+    snapshots = relationship("EstimateSnapshot", cascade="all, delete-orphan")
     project_risks = relationship(
         "Risk", back_populates="project", cascade="all, delete-orphan"
     )

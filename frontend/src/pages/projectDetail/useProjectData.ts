@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { projectQuery } from '../../api/queries';
 import { getProjectEstimation } from '../../api/estimation';
+import { toNumberOr0 } from '../../utils/number';
 import { configApi, resourcesApi, suppliersApi } from '../../api/admin';
 
 const isValid = (id: number) => Number.isFinite(id) && id > 0;
@@ -39,7 +40,7 @@ export interface CodeWeight extends CodeDescription {
 }
 export interface ReferenceData {
   /** `supplier_code` is the resource's default supplier, used to pre-fill the assignment form. */
-  resources: (CodeDescription & { supplier_code: string | null })[];
+  resources: (CodeDescription & { supplier_code: string | null; unit: string | null; rate: number })[];
   suppliers: { code: string; name: string }[];
   costTypes: CodeDescription[];
   regions: CodeDescription[];
@@ -80,6 +81,8 @@ export async function loadReferenceData(): Promise<ReferenceData> {
       code: r.resource_code,
       description: r.description,
       supplier_code: r.supplier_code ?? null,
+      unit: r.units ?? null,
+      rate: toNumberOr0(r.cost),
     })),
     suppliers: suppliers.map((s) => ({ code: s.supplier_code ?? '', name: s.name })),
     costTypes: plain(costTypes),

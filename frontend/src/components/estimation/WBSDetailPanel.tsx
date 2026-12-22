@@ -4,6 +4,10 @@ import CloseIcon from '@mui/icons-material/Close';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import AssignmentList from './AssignmentList';
 import AssignmentForm from './AssignmentForm';
+import { BasisTab } from './BasisTab';
+import { BulkAssignmentDialog } from './BulkAssignmentDialog';
+import { CopyAssignmentsDialog } from './CopyAssignmentsDialog';
+import { WbsItemMenu, type WbsItemActions } from './WbsItemMenu';
 import RiskList from './RiskList';
 import RiskForm from './RiskForm';
 import ApprovalWorkflow from './ApprovalWorkflow';
@@ -58,8 +62,10 @@ interface WBSDetailPanelProps {
    */
   uiState?: WbsPanelUiState;
   onUiStateChange?: WbsPanelUiPatch;
+  /** Adds the menu for editing, moving and deleting the WBS item. */
+  itemActions?: WbsItemActions;
   // Lookup data for forms
-  resources?: { code: string; description: string }[];
+  resources?: { code: string; description: string; supplier_code?: string | null; unit?: string | null; rate?: number }[];
   suppliers?: { code: string; name: string }[];
   costTypes?: { code: string; description: string }[];
   regions?: { code: string; description: string }[];
@@ -104,6 +110,7 @@ const WBSDetailPanel: React.FC<WBSDetailPanelProps> = ({
   onChanged,
   uiState,
   onUiStateChange,
+  itemActions,
   resources = [],
   suppliers = [],
   costTypes = [],
@@ -194,6 +201,32 @@ const WBSDetailPanel: React.FC<WBSDetailPanelProps> = ({
     onError: () => setDeleteTarget(null),
   });
 
+  const [entry, setEntry] = useState<'bulk' | 'copy' | null>(null);
+  const duplicate = useMutation({
+    mutationFn: (a: Assignment) =>
+      createAssignment(projectId, wbsId as number, {
+        resource_code: a.resource_code,
+        supplier_code: a.supplier_code ?? undefined,
+        cost_type_code: a.cost_type_code ?? undefined,
+        region_code: a.region_code ?? undefined,
+        bus_area_code: a.bus_area_code ?? undefined,
+        estimating_technique_code: a.estimating_technique_code ?? undefined,
+        best_estimate: a.best_estimate,
+        likely_estimate: a.likely_estimate,
+        worst_estimate: a.worst_estimate,
+        quantity: a.quantity,
+        unit: a.unit,
+        unit_rate: a.unit_rate,
+        duty_pct: a.duty_pct,
+        import_content_pct: a.import_content_pct,
+        aii_pct: a.aii_pct,
+      }),
+    onSuccess: () => {
+      toast.success('Assignment duplicated');
+      void refresh();
+    },
+  });
+
   // Assignment handlers
   const handleAddAssignment = () => {
     patchUi({ editingAssignment: null, assignmentDraft: null, assignmentFormOpen: true });
@@ -252,11 +285,14 @@ const WBSDetailPanel: React.FC<WBSDetailPanelProps> = ({
             {wbs.removed_from_schedule && <NotInScheduleChip />}
           </Box>
         </Box>
-        <Tooltip title="Close">
-          <IconButton onClick={onClose} aria-label="Close">
-            <CloseIcon />
-          </IconButton>
-        </Tooltip>
+        <Box sx={{ display: 'flex', flexShrink: 0 }}>
+          {itemActions && <WbsItemMenu {...itemActions} locked={isReadonly} />}
+          <Tooltip title="Close">
+            <IconButton onClick={onClose} aria-label="Close">
+              <CloseIcon />
+            </IconButton>
+          </Tooltip>
+        </Box>
       </Box>
       <Divider />
 
@@ -269,7 +305,7 @@ const WBSDetailPanel: React.FC<WBSDetailPanelProps> = ({
         aria-label="WBS details"
         sx={{ px: 2 }}
       >
-        {['Assignments', 'Risks', 'Summary', 'Approval'].map((label, i) => (
+        {['Assignments', 'Risks', 'Summary', 'Approval', 'Basis'].map((label, i) => (
           <Tab key={label} label={label} id={`wbs-tab-${i}`} aria-controls={`wbs-panel-${i}`} />
         ))}
       </Tabs>
@@ -297,6 +333,9 @@ const WBSDetailPanel: React.FC<WBSDetailPanelProps> = ({
                 onAdd={handleAddAssignment}
                 onEdit={handleEditAssignment}
                 onDelete={(assignment) => setDeleteTarget({ kind: 'assignment', item: assignment })}
+                onDuplicate={(assignment) => duplicate.mutate(assignment)}
+                onAddMany={() => setEntry('bulk')}
+                onCopyFrom={() => setEntry('copy')}
                 readonly={isReadonly}
                 compact={variant === 'inline'}
               />
@@ -356,6 +395,10 @@ const WBSDetailPanel: React.FC<WBSDetailPanelProps> = ({
                 />
               )}
             </TabPanel>
+
+            <TabPanel value={tabValue} index={4}>
+              <BasisTab key={wbs.id} projectId={projectId} wbs={wbs} readonly={isReadonly} onSaved={() => onChanged?.()} />
+            </TabPanel>
           </>
         )}
       </Box>
@@ -375,6 +418,24 @@ const WBSDetailPanel: React.FC<WBSDetailPanelProps> = ({
         businessAreas={businessAreas}
         estimatingTechniques={estimatingTechniques}
       />
+
+      {entry === 'bulk' && (
+        <BulkAssignmentDialog
+          projectId={projectId}
+          wbsId={wbs.id}
+          lookups={{
+            resource_code: resources.map((r) => ({ code: r.code, text: r.description })),
+            supplier_code: suppliers.map((s) => ({ code: s.code, text: s.name })),
+            cost_type_code: costTypes.map((c) => ({ code: c.code, text: c.description })),
+            region_code: regions.map((r) => ({ code: r.code, text: r.description })),
+          }}
+          onClose={() => setEntry(null)}
+          onSaved={() => void refresh()}
+        />
+      )}
+      {entry === 'copy' && (
+        <CopyAssignmentsDialog projectId={projectId} wbsId={wbs.id} onClose={() => setEntry(null)} onSaved={() => void refresh()} />
+      )}
 
       <RiskForm
         open={riskFormOpen}
